@@ -35,12 +35,15 @@ export function horizonDates(window: ScrappaWindow, now = new Date()): string[] 
 /** Ana havalimanı 4 bacak önce (cursor legIndex 0–3 aynı kalır), ekstralar sonra. */
 export function legsForDest(dest: ScrappaDestination): ScrappaLeg[] {
   const destName = dest.name;
-  const legs: ScrappaLeg[] = [
-    { origin: "IST", destination: dest.code, destName },
-    { origin: "SAW", destination: dest.code, destName },
-    { origin: dest.code, destination: "IST", destName },
-    { origin: dest.code, destination: "SAW", destName },
-  ];
+  const legs: ScrappaLeg[] = [];
+  if (!dest.skipPrimaryAirport) {
+    legs.push(
+      { origin: "IST", destination: dest.code, destName },
+      { origin: "SAW", destination: dest.code, destName },
+      { origin: dest.code, destination: "IST", destName },
+      { origin: dest.code, destination: "SAW", destName },
+    );
+  }
   for (const extra of dest.extraAirports ?? []) {
     const origins = extra.origins ?? SCRAPPA_ORIGINS;
     for (const o of origins) {

@@ -25,6 +25,11 @@ export type ScrappaDestination = {
   name: string;
   /** Aynı şehirde ayrıca taranan havalimanları; fiyatlar bu şehrin kartına yazılır. */
   extraAirports?: readonly ScrappaExtraAirport[];
+  /**
+   * true ise ana `code` havalimanına one-way atılmaz; yalnız extraAirports taranır.
+   * Kart / eşik / dedup yine `code` (şehir) üzerinden kalır.
+   */
+  skipPrimaryAirport?: boolean;
   /** Taranmayan diğer havalimanı (Google Deals eşlemesi için). */
   skippedAlt?: string;
 };
@@ -51,8 +56,11 @@ export const SCRAPPA_DESTINATIONS: ScrappaDestination[] = [
   { code: "BER", name: "Berlin" },
   { code: "TBS", name: "Tiflis" },
   {
+    // Luton (LTN havalimanı) boş dönüyordu; tarama yalnız Stansted (STN, SAW).
+    // Şehir kodu LTN kalsın — eşik / kart / foto / dilim sırası bozulmasın.
     code: "LTN",
     name: "Londra",
+    skipPrimaryAirport: true,
     extraAirports: [{ code: "STN", origins: ["SAW"] }],
   },
   // Dilim 4
@@ -97,9 +105,11 @@ export function findTrackedDestination(
   );
 }
 
-/** Şehrin taranan havalimanları: ana + ekstra. */
+/** Şehrin taranan havalimanları: ana + ekstra (skipPrimaryAirport ise yalnız ekstra). */
 export function cityAirportCodes(dest: ScrappaDestination): string[] {
-  return [dest.code, ...(dest.extraAirports ?? []).map((a) => a.code)];
+  const extras = (dest.extraAirports ?? []).map((a) => a.code);
+  if (dest.skipPrimaryAirport) return extras;
+  return [dest.code, ...extras];
 }
 
 /** Kart başlığı: "Milano (BGY)", "Dubai – Şarja (SHJ)". */
