@@ -34,6 +34,7 @@ import {
 } from "@/lib/scan/scrappa-match";
 import {
   cityCardWithFresh,
+  hasDueDeferredRt,
   hasRematchBookingBacklog,
 } from "@/lib/scan/scrappa-rematch";
 import {
@@ -47,6 +48,7 @@ import {
 } from "@/lib/scan/scrappa-schedule";
 import type { ScrappaDestination } from "@/lib/scan/scrappa-targets";
 import { acquireWorkerLock, otherLiveWorkerPid } from "@/lib/scan/scrappa-worker-lock";
+import { acquireWorkerLease } from "@/lib/scan/scrappa-worker-lease";
 import { REMOTE_GROUPS, remoteAirports, remoteGroupForDay } from "@/lib/scan/remote-targets";
 import { addDaysIso, turkeyTodayIso } from "@/lib/scan/trip-rules";
 import type { Deal } from "@/lib/types";
@@ -74,6 +76,15 @@ type CityResult = {
   note?: string;
 };
 
+/** 3×502 ile düşen aday: deferUntil sonrası bir kez daha denenir. */
+type DeferredItem = {
+  city: string;
+  outboundDate: string;
+  returnDate: string;
+  deferUntil: string;
+  cityStartedAt: string;
+};
+
 type State = {
   day: string;
   group: 1 | 2;
@@ -90,6 +101,7 @@ type State = {
   requests: number;
   upstreamErrors: number;
   results: CityResult[];
+  deferred?: DeferredItem[];
 };
 
 type Item = { from: string; to: string; date: string; airport: string };
@@ -177,6 +189,7 @@ function laneAWorkRunning(board: Board) {
   if (rm?.status === "running") return "A rematch sürüyor";
   // idle + booking kuyruğu: uzak hat kilidi alınca drain booking bitiremiyordu
   if (hasRematchBookingBacklog(rm)) return "A rematch booking kuyruğu dolu";
+  if (hasDueDeferredRt(rm)) return "A'nın ertelenen adayı denenecek";
   return null;
 }
 
@@ -323,9 +336,18 @@ class Lane {
           onSessionOk: () => {
             this.streak = 0;
           },
-          onAttemptDone: ({ attempts, pending }) => {
+          onAttemptDone: ({ attempts, pending, deferred }) => {
             this.s.verifyAttempts = attempts;
             this.s.pending = pending;
+            if (deferred) {
+              (this.s.deferred ??= []).push({
+                city: dest.code,
+                outboundDate: deferred.outboundDate,
+                returnDate: deferred.returnDate,
+                deferUntil: deferred.deferUntil,
+                cityStartedAt: this.s.cityStartedAt,
+              });
+            }
             saveState(this.s);
           },
         });
@@ -342,11 +364,14 @@ class Lane {
   }
 
   /** Final hero booking; kalem başı 3 upstream hatası → RT fiyatıyla geçilir. */
-  async bookCity(dest: ScrappaDestination): Promise<Deal | null> {
+  async bookCity(
+    dest: ScrappaDestination,
+    pending: RtPending[] = this.s.pending,
+  ): Promise<Deal | null> {
     const res = cityResult(this.s, dest);
-    const card = cardFromPending(this.s.pending);
+    const card = cardFromPending(pending);
     if (!card) return null;
-    const hero = [...this.s.pending].sort((a, b) => a.deal.price - b.deal.price)[0]!;
+    const hero = [...pending].sort((a, b) => a.deal.price - b.deal.price)[0]!;
     for (let attempt = 1; attempt <= SCRAPPA_BOOKING_MAX_ATTEMPTS; attempt++) {
       try {
         const booked = await applyBookingToDeal(hero, {
@@ -399,6 +424,41 @@ class Lane {
     await notifyNewDeals(this.admin, previousLive, live);
   }
 
+  /** Vadesi gelen ertelenen adayları birer kez dener. false → saat doldu / A işi geldi. */
+  async retryDeferred(): Promise<boolean> {
+    for (;;) {
+      const item = (this.s.deferred ?? []).find(
+        (d) => Date.parse(d.deferUntil) <= Date.now(),
+      );
+      if (!item) return true;
+      if (!(await this.housekeeping())) return false;
+      const dest = REMOTE_GROUPS[this.s.group].find((d) => d.code === item.city);
+      this.s.deferred = (this.s.deferred ?? []).filter((d) => d !== item);
+      saveState(this.s);
+      if (!dest) continue;
+      log(`${item.city} ertelenen aday tekrar: ${item.outboundDate}→${item.returnDate}`);
+      try {
+        const out = await matchDestFromDb(this.admin, dest, {
+          rematchMode: true,
+          obs: { observedAtGte: item.cityStartedAt },
+          onlyPairs: [`${item.outboundDate}|${item.returnDate}`],
+          onSessionOk: () => {
+            this.streak = 0;
+          },
+        });
+        if (out.pending.length === 0) continue;
+        await sleep(BREATHER_MS);
+        const card = await this.bookCity(dest, out.pending);
+        if (card) await this.publishCity(dest, card);
+      } catch (err) {
+        if (!(err instanceof ScrappaUnavailableError)) throw err;
+        // Oturum kopması adayın suçu değil: sırasını koru.
+        this.s.deferred = [...(this.s.deferred ?? []), item];
+        if (!(await this.outage(err))) return false;
+      }
+    }
+  }
+
   nextCity() {
     this.s.cityIndex += 1;
     this.s.step = "scan";
@@ -413,6 +473,7 @@ class Lane {
   async run(): Promise<boolean> {
     const cities = REMOTE_GROUPS[this.s.group];
     while (this.s.cityIndex < cities.length) {
+      if (this.s.step === "scan" && !(await this.retryDeferred())) return false;
       const dest = cities[this.s.cityIndex]!;
       if (this.s.step === "scan") {
         if (this.s.itemIndex === 0) {
@@ -442,6 +503,11 @@ class Lane {
         if (card) await this.publishCity(dest, card);
         this.nextCity();
       }
+    }
+    if (!(await this.retryDeferred())) return false;
+    if ((this.s.deferred ?? []).length > 0) {
+      log("ertelenen aday bekliyor — kilidi bırakıyorum, cron devam ettirir");
+      return false;
     }
     return true;
   }
@@ -500,6 +566,9 @@ async function main() {
   if (!bound.ok) throw new Error(bound.error);
   const lock = acquireWorkerLock("a");
   if (!lock.ok) return log(`A kilidi dolu (pid ${lock.pid}) — çıkış`);
+  if (!(await acquireWorkerLease("a"))) {
+    return log("A hattını başka bilgisayar / klasör tarıyor — çıkış");
+  }
 
   if (state?.day !== workDay) {
     state = freshState(workDay, group);

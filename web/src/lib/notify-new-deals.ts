@@ -6,9 +6,11 @@ import {
 } from "@/lib/deal-display";
 import { sendEmail } from "@/lib/email";
 import { dealAlertPushContent, sendExpoPush } from "@/lib/expo-push";
+import { maskEmail } from "@/lib/mask-email";
 import { dispatchPriceAlerts } from "@/lib/send-price-alerts";
 import { sendSms } from "@/lib/sms";
 import { SMS_DEAL_ALERTS_ENABLED } from "@/lib/sms-deal-alerts";
+import { fetchAllRows } from "@/lib/supabase/all-rows";
 import type { Deal } from "@/lib/types";
 import type { SupabaseClient } from "@supabase/supabase-js";
 
@@ -156,18 +158,22 @@ export async function notifyNewDeals(
 
   const fresh = events.map((e) => e.deal);
 
-  const { data: profiles, error } = await admin
-    .from("profiles")
-    .select(
-      "email, phone, phone_verified, destination_codes, email_alerts, sms_alerts, push_alerts, expo_push_token",
-    );
+  const { data: profiles, error } = await fetchAllRows((from, to) =>
+    admin
+      .from("profiles")
+      .select(
+        "email, phone, phone_verified, destination_codes, email_alerts, sms_alerts, push_alerts, expo_push_token",
+      )
+      .order("id")
+      .range(from, to),
+  );
 
-  if (error || !profiles) {
+  if (error) {
     return {
       emailed: 0,
       smsed: 0,
       pushed: 0,
-      skipped: error?.message ?? "profiles",
+      skipped: error.message,
     };
   }
 
@@ -196,7 +202,7 @@ export async function notifyNewDeals(
         console.log(
           JSON.stringify({
             tag: "notify-user-miss",
-            email: p.email,
+            email: maskEmail(p.email),
             destination_codes: p.destination_codes,
             destination_normalized: destNorm,
             freshCities: [...new Set(fresh.map((d) => dealCityKey(d)))],
@@ -210,7 +216,7 @@ export async function notifyNewDeals(
     console.log(
       JSON.stringify({
         tag: "notify-user-hit",
-        email: p.email,
+        email: maskEmail(p.email),
         destination_codes: p.destination_codes,
         destination_normalized: destNorm,
         mineCities,
@@ -233,8 +239,8 @@ export async function notifyNewDeals(
         console.log(
           JSON.stringify({
             tag: "notify-email-fail",
-            email: p.email,
-            error: mail.error,
+            email: maskEmail(p.email),
+            error: maskEmail(mail.error),
           }),
         );
       }

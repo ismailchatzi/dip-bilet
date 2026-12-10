@@ -157,7 +157,16 @@ export type ScrappaRematchJob = {
     returnDate: string;
     deferUntil: string;
     deferRetries: number;
+    /** Adayın çıktığı gözlem penceresi — tekrar denemede aynı veriye bakılır. */
+    obs?: {
+      observedAtGte?: string;
+      observedAtLt?: string;
+      outboundDateGte?: string;
+      outboundDateLte?: string;
+    };
   }>;
+  /** Doluysa yalnız bu tarihler ("gidiş|dönüş") doğrulanır: ertelenen adayın tekrar turu. */
+  onlyPairs?: string[];
 };
 
 /** Vitrine girip çıkmış şehirler — hayal destinasyon seçenekleri (kalıcı). */

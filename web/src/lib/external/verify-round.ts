@@ -19,6 +19,7 @@ import { readScanBoard } from "@/lib/scan/board";
 import { SCRAPPA_HALTED } from "@/lib/scan/halt";
 import { bindLaneApiKey } from "@/lib/scan/scrappa-lane";
 import { acquireWorkerLock, otherLiveWorkerPid } from "@/lib/scan/scrappa-worker-lock";
+import { acquireWorkerLease } from "@/lib/scan/scrappa-worker-lease";
 import { addDaysIso, turkeyTodayIso } from "@/lib/scan/trip-rules";
 import type { DealsPayload } from "@/lib/types";
 
@@ -396,6 +397,10 @@ export async function runExternalVerifyRound(
     const lock = acquireWorkerLock("a");
     if (!lock.ok) {
       console.log(`A kilidi dolu (pid ${lock.pid}) — çıkış`);
+      return { checks: 0 };
+    }
+    if (!(await acquireWorkerLease("a"))) {
+      console.log("A hattını başka bilgisayar / klasör tarıyor — çıkış");
       return { checks: 0 };
     }
   }

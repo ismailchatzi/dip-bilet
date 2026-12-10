@@ -38,6 +38,9 @@ export const SCRAPPA_SESSION_CIRCUIT_AFTER = 7;
 /** Circuit açıkken bekleme. */
 export const SCRAPPA_SESSION_CIRCUIT_PAUSE_MS = 15 * 60 * 1000;
 
+/** Rematch'te aynı durum: one-way'den kısa mola. */
+export const SCRAPPA_REMATCH_CIRCUIT_PAUSE_MS = 5 * 60 * 1000;
+
 /**
  * One-way (dilim / B full'de şehir) bitince → RT rematch → booking arasında nefes.
  * Rematch tick’te sleep yok: pausedUntil ile drain bekler.

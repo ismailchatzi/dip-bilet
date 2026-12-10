@@ -25,8 +25,8 @@ import { jobFromPayload, normalizeQueue } from "@/lib/scan/scrappa-job";
 import {
   SCRAPPA_BOOKING_MAX_ATTEMPTS,
   SCRAPPA_PHASE_BREATHER_MS,
+  SCRAPPA_REMATCH_CIRCUIT_PAUSE_MS,
   SCRAPPA_SESSION_CIRCUIT_AFTER,
-  SCRAPPA_SESSION_CIRCUIT_PAUSE_MS,
   SCRAPPA_SESSION_SOFT_PAUSE_MS,
   SCRAPPA_TRANSIENT_PAUSE_MS,
 } from "@/lib/scan/scrappa-schedule";
@@ -150,7 +150,7 @@ function pauseJob(
         lastError,
         sessionFailStreak: 0,
         pausedUntil: new Date(
-          Date.now() + SCRAPPA_SESSION_CIRCUIT_PAUSE_MS,
+          Date.now() + SCRAPPA_REMATCH_CIRCUIT_PAUSE_MS,
         ).toISOString(),
       };
     }
@@ -167,7 +167,7 @@ function pauseJob(
   const sessionFailStreak = sessionOutage ? prev + 1 : 0;
   const pauseMs =
     sessionOutage && sessionFailStreak >= SCRAPPA_SESSION_CIRCUIT_AFTER
-      ? SCRAPPA_SESSION_CIRCUIT_PAUSE_MS
+      ? SCRAPPA_REMATCH_CIRCUIT_PAUSE_MS
       : SCRAPPA_SESSION_SOFT_PAUSE_MS;
   return {
     ...job,
@@ -214,6 +214,66 @@ async function writeRematchJob(
       lane === "b"
         ? { ...deals, scrappaRematchJobB: job ?? undefined }
         : { ...deals, scrappaRematchJob: job ?? undefined },
+  });
+}
+
+type DeferredRt = NonNullable<ScrappaRematchJob["deferredRt"]>[number];
+
+/** Bu süreden eski erteleme dünden kalmadır; denenmez. */
+const DEFERRED_MAX_AGE_MS = 12 * 60 * 60 * 1000;
+
+/** Ertelenen adayları gözlem penceresiyle ekler. Tekrar turunda düşen aday yeniden ertelenmez. */
+function mergeDeferred(
+  job: ScrappaRematchJob,
+  items: Omit<DeferredRt, "obs">[],
+): DeferredRt[] {
+  const list = [...(job.deferredRt ?? [])];
+  if (job.onlyPairs) return list;
+  const keyOf = (d: Omit<DeferredRt, "obs">) =>
+    `${d.destCode}|${d.outboundDate}|${d.returnDate}`;
+  for (const item of items) {
+    if (list.some((d) => keyOf(d) === keyOf(item))) continue;
+    list.push({ ...item, obs: obsFilterFromJob(job) });
+  }
+  return list;
+}
+
+function liveDeferred(job: ScrappaRematchJob | null | undefined) {
+  return (job?.deferredRt ?? []).filter(
+    (d) => Date.now() - Date.parse(d.deferUntil) < DEFERRED_MAX_AGE_MS,
+  );
+}
+
+/** Rematch boşta ve bekleme süresi dolmuş ertelenen aday var mı? */
+export function hasDueDeferredRt(job: ScrappaRematchJob | null | undefined) {
+  if (!job || rematchNeedsWorker(job)) return false;
+  return liveDeferred(job).some((d) => Date.parse(d.deferUntil) <= Date.now());
+}
+
+/** Vadesi gelen ilk şehrin ertelenen tarihleri için tek seferlik rematch başlatır. */
+export async function startDeferredRetry(
+  admin: SupabaseClient,
+  job: ScrappaRematchJob,
+) {
+  const live = liveDeferred(job);
+  const first = live.find((d) => Date.parse(d.deferUntil) <= Date.now());
+  if (!first) return;
+  const now = Date.now();
+  const batch = live.filter(
+    (d) =>
+      d.destCode === first.destCode &&
+      d.obs?.observedAtGte === first.obs?.observedAtGte &&
+      Date.parse(d.deferUntil) <= now,
+  );
+  const onlyPairs = batch.map((d) => `${d.outboundDate}|${d.returnDate}`);
+  console.log(`rematch: ertelenen aday tekrar deneniyor ${first.destCode}`, onlyPairs);
+  await startRematchJob(admin, {
+    force: true,
+    notify: true,
+    destCodes: [first.destCode],
+    obs: first.obs,
+    onlyPairs,
+    deferredRt: live.filter((d) => !batch.includes(d)),
   });
 }
 
@@ -383,6 +443,9 @@ export async function startRematchJob(
     partnerChunk?: number;
     /** Yoksa yalnız bugün TR yazımları (tarihçe rematch yok). */
     obs?: ScrappaObsWindow | MatchObsFilter | null;
+    onlyPairs?: string[];
+    /** Verilmezse önceki işin bekleyen ertelenenleri taşınır. */
+    deferredRt?: ScrappaRematchJob["deferredRt"];
   },
 ): Promise<{
   ok: boolean;
@@ -449,6 +512,8 @@ export async function startRematchJob(
     destCodes: opts?.destCodes,
     partnerChunk: opts?.partnerChunk,
     rtVerifyAttempt: 0,
+    onlyPairs: opts?.onlyPairs,
+    deferredRt: opts?.deferredRt ?? liveDeferred(current),
   };
   job = applyObsWindow(job, obs);
   await saveRematchJob(admin, job);
@@ -572,6 +637,7 @@ export async function runRematchTick(
         rematchMode: true,
         obs: obsFilterFromJob(job),
         startAttempt: job.rtVerifyAttempt ?? 0,
+        onlyPairs: job.onlyPairs,
         seedPending: pendingList(job, dest.code),
         onSessionOk: async () => {
           if ((job.sessionFailStreak ?? 0) === 0 && !job.lastError) return;
@@ -588,18 +654,7 @@ export async function runRematchTick(
           const pending = pendingRecord(job);
           if (cityPending.length > 0) pending[dest.code] = cityPending;
           else delete pending[dest.code];
-          let deferredRt = [...(job.deferredRt ?? [])];
-          if (deferred) {
-            const k = `${deferred.destCode}|${deferred.outboundDate}|${deferred.returnDate}`;
-            if (
-              !deferredRt.some(
-                (d) =>
-                  `${d.destCode}|${d.outboundDate}|${d.returnDate}` === k,
-              )
-            ) {
-              deferredRt.push(deferred);
-            }
-          }
+          const deferredRt = mergeDeferred(job, deferred ? [deferred] : []);
           job = {
             ...job,
             rtVerifyAttempt: attempts,
@@ -617,17 +672,7 @@ export async function runRematchTick(
       } else {
         delete pending[dest.code];
       }
-      let deferredRt = [...(job.deferredRt ?? [])];
-      for (const d of matched.deferred) {
-        const k = `${d.destCode}|${d.outboundDate}|${d.returnDate}`;
-        if (
-          !deferredRt.some(
-            (x) => `${x.destCode}|${x.outboundDate}|${x.returnDate}` === k,
-          )
-        ) {
-          deferredRt.push(d);
-        }
-      }
+      const deferredRt = mergeDeferred(job, matched.deferred);
       job = {
         ...job,
         destIndex: job.destIndex + 1,
@@ -749,6 +794,7 @@ export async function runRematchTick(
       ...job,
       status: "idle",
       pendingByDest: {},
+      onlyPairs: undefined,
       heartbeatAt: new Date().toISOString(),
       pausedUntil: undefined,
       lastError: undefined,

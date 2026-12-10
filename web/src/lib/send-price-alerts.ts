@@ -16,11 +16,13 @@ import {
 } from "@/lib/deal-display";
 import { sendEmail } from "@/lib/email";
 import { priceAlertPushContent, sendExpoPush } from "@/lib/expo-push";
+import { maskEmail } from "@/lib/mask-email";
 import { monthLabel } from "@/lib/price-insights";
 import { readScanBoard } from "@/lib/scan/board";
 import { isLiveDeal } from "@/lib/scan/deal-archive";
 import { findTrackedDestination } from "@/lib/scan/scrappa-targets";
 import { turkeyTodayIso } from "@/lib/scan/trip-rules";
+import { fetchAllRows } from "@/lib/supabase/all-rows";
 import type { Deal } from "@/lib/types";
 import type { SupabaseClient } from "@supabase/supabase-js";
 
@@ -70,15 +72,19 @@ export async function dispatchPriceAlerts(
 ): Promise<PriceAlertDispatchResult> {
   const send = opts.send !== false;
 
-  const { data: alertData, error } = await admin
-    .from("price_alerts")
-    .select(
-      "id, user_id, dest_code, month, max_price, currency, last_sent_key, last_sent_at",
-    )
-    .eq("active", true);
+  const { data: alertData, error } = await fetchAllRows((from, to) =>
+    admin
+      .from("price_alerts")
+      .select(
+        "id, user_id, dest_code, month, max_price, currency, last_sent_key, last_sent_at",
+      )
+      .eq("active", true)
+      .order("id")
+      .range(from, to),
+  );
   if (error) throw new Error(error.message);
 
-  const alerts = (alertData ?? []) as AlertRow[];
+  const alerts = alertData as AlertRow[];
   if (alerts.length === 0) {
     return { alerts: 0, matched: 0, mailed: 0, pushed: 0 };
   }
@@ -111,13 +117,16 @@ export async function dispatchPriceAlerts(
 
   const today = turkeyTodayIso();
   const userIds = [...new Set(alerts.map((a) => a.user_id))];
-  const { data: profiles } = await admin
-    .from("profiles")
-    .select("id, email, push_alerts, expo_push_token")
-    .in("id", userIds);
-  const profileOf = new Map(
-    ((profiles ?? []) as ProfileRow[]).map((p) => [p.id, p]),
-  );
+  const profileOf = new Map<string, ProfileRow>();
+  // id listesi URL'ye yazılır; uzun liste isteği bozmasın diye parça parça.
+  for (let i = 0; i < userIds.length; i += 100) {
+    const { data: profiles, error: profileError } = await admin
+      .from("profiles")
+      .select("id, email, push_alerts, expo_push_token")
+      .in("id", userIds.slice(i, i + 100));
+    if (profileError) throw new Error(profileError.message);
+    for (const p of (profiles ?? []) as ProfileRow[]) profileOf.set(p.id, p);
+  }
 
   const now = Date.now();
   let matched = 0;
@@ -194,7 +203,7 @@ export async function dispatchPriceAlerts(
           JSON.stringify({
             tag: "price-alert-mail-fail",
             alertId: alert.id,
-            error: mail.error,
+            error: maskEmail(mail.error),
           }),
         );
       }

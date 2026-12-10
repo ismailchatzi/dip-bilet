@@ -14,6 +14,7 @@ import {
   stopScrappaScans,
 } from "@/lib/scan/scrappa-tick";
 import {
+  hasDueDeferredRt,
   hasRematchBookingBacklog,
   rematchJobFromPayload,
   rematchNeedsWorker,
@@ -25,6 +26,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { readScanBoard } from "@/lib/scan/board";
 import { jobFromPayload, stopScrappaJob } from "@/lib/scan/scrappa-job";
 import { acquireWorkerLock, otherLiveWorkerPid, stopLockedWorker } from "@/lib/scan/scrappa-worker-lock";
+import { acquireWorkerLease, clearWorkerLease } from "@/lib/scan/scrappa-worker-lease";
 import { bindLaneApiKey, parseLane, type ScrappaLane } from "@/lib/scan/scrappa-lane";
 import {
   FULL_CHUNK_COUNT,
@@ -66,7 +68,7 @@ function parseChunk(raw: string | undefined): number | undefined {
 }
 
 /** İkinci süreç yok. start day için eski kilidi çal (04:00 kaçmasın). */
-function claimWorkerOrExit(
+async function claimWorkerOrExit(
   why: string,
   lane: ScrappaLane,
   opts?: { steal?: boolean },
@@ -91,11 +93,24 @@ function claimWorkerOrExit(
       );
       stopLockedWorker(lane);
       const again = acquireWorkerLock(lane);
-      if (again.ok) return;
+      if (again.ok) return claimLeaseOrExit(why, lane, opts);
     }
     console.log(`${why}: işçi zaten var pid=${lock.pid} — ikinci açılmadı`);
     process.exit(0);
   }
+  return claimLeaseOrExit(why, lane, opts);
+}
+
+async function claimLeaseOrExit(
+  why: string,
+  lane: ScrappaLane,
+  opts?: { steal?: boolean },
+) {
+  if (await acquireWorkerLease(lane, opts)) return;
+  console.log(
+    `${why}: ${lane} hattını başka bilgisayar / klasör tarıyor — ikinci açılmadı`,
+  );
+  process.exit(0);
 }
 
 async function drain(force = false) {
@@ -179,6 +194,7 @@ async function main() {
         sessionFailStreak: 0,
       });
       stopLockedWorker(lane);
+      await clearWorkerLease(lane);
     }
     const legacyLock = resolve(process.cwd(), ".scrappa-worker.lock");
     if (existsSync(legacyLock)) {
@@ -218,7 +234,7 @@ async function main() {
   }
 
   if (cmd === "start") {
-    claimWorkerOrExit("start", lane, { steal: true });
+    await claimWorkerOrExit("start", lane, { steal: true });
     const mode = arg(0);
     if (mode === "day") {
       const chunkArg = parseChunk(arg(1));
@@ -282,11 +298,12 @@ async function main() {
       rematch?.status === "idle" &&
       !oneWayLive; // aynı hesapta one-way varken rematch çalma
     const running = oneWayLive || rematch?.status === "running";
-    if (!running && !bookingBacklog && !process.argv.includes("--force")) {
+    const deferredDue = hasDueDeferredRt(rematch);
+    if (!running && !bookingBacklog && !deferredDue && !process.argv.includes("--force")) {
       console.log("drain: devam edecek iş yok");
       return;
     }
-    claimWorkerOrExit("drain", lane);
+    await claimWorkerOrExit("drain", lane);
     if (bookingBacklog && rematch && admin) {
       console.log("drain: idle rematch’te booking backlog — resume");
       await resumeRematchBooking(admin, rematch);
@@ -298,14 +315,14 @@ async function main() {
 
   if (cmd === "restart") {
     // Yeni kod: canlı işçiyi devral, iş / cursor'a dokunma — kaldığı yerden.
-    claimWorkerOrExit("restart", lane, { steal: true });
+    await claimWorkerOrExit("restart", lane, { steal: true });
     console.log("restart: işçi yeni kodla kaldığı yerden");
     await drain(true);
     return;
   }
 
   if (cmd === "rematch") {
-    claimWorkerOrExit("rematch", lane, { steal: true });
+    await claimWorkerOrExit("rematch", lane, { steal: true });
     const admin = createAdminClient();
     if (!admin) {
       console.error("SUPABASE_SERVICE_ROLE_KEY yok");

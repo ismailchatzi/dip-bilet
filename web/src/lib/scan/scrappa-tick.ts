@@ -5,6 +5,7 @@ import { runScrappaOneWayBatch } from "@/lib/scan/scrappa-oneway-runner";
 import {
   cursorFromJob,
   enqueueScrappaWindow,
+  isIntentionallyPaused,
   isJobFresh,
   isJobStale,
   jobFromPayload,
@@ -13,6 +14,7 @@ import {
   stopScrappaJob,
 } from "@/lib/scan/scrappa-job";
 import {
+  hasDueDeferredRt,
   hasRematchBookingBacklog,
   isRematchJobFresh,
   isRematchJobStale,
@@ -22,6 +24,7 @@ import {
   resumeRematchBooking,
   runRematchTick,
   saveRematchJob,
+  startDeferredRetry,
   startRematchJob,
 } from "@/lib/scan/scrappa-rematch";
 import {
@@ -458,7 +461,7 @@ export async function runScrappaTick(force = false) {
 
   const board = await readScanBoard(admin);
   let job = jobFromPayload(board.deals);
-  const rematchJob = rematchJobFromPayload(board.deals);
+  let rematchJob = rematchJobFromPayload(board.deals);
 
   // Elle start day --force, bugünkü iptal bayrağını siler. Global halt (halt.ts) force'u da keser.
   if (job?.halted && force && !SCANS_HALTED) {
@@ -484,6 +487,16 @@ export async function runScrappaTick(force = false) {
       await saveScrappaJob(admin, job);
     }
     return { ok: true, running: false, halted: true, skipped: "taramalar askıda" };
+  }
+
+  // 3×502 ile ertelenen adayın tek tekrar denemesi. Scrappa molasındayken başlama.
+  if (
+    rematchJob &&
+    hasDueDeferredRt(rematchJob) &&
+    !(job?.status === "running" && isIntentionallyPaused(job))
+  ) {
+    await startDeferredRetry(admin, rematchJob);
+    rematchJob = rematchJobFromPayload((await readScanBoard(admin)).deals);
   }
 
   // Rematch öncelikli: one-way ile aynı oturumu paylaşmaz (sıralı).

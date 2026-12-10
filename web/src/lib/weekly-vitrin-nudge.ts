@@ -5,6 +5,8 @@
 import { sendEmail } from "@/lib/email";
 import { sendExpoPush } from "@/lib/expo-push";
 import { siteOrigin } from "@/lib/deal-display";
+import { maskEmail } from "@/lib/mask-email";
+import { fetchAllRows } from "@/lib/supabase/all-rows";
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 export type WeeklyVitrinNudge = {
@@ -183,12 +185,15 @@ export async function dispatchWeeklyVitrinNudges(
     return { profiles: 0, mailed: 0, pushed: 0, nudgeId: null };
   }
 
-  const { data: profiles, error } = await admin
-    .from("profiles")
-    .select("email, email_alerts, push_alerts, expo_push_token");
+  const { data: rows, error } = await fetchAllRows((from, to) =>
+    admin
+      .from("profiles")
+      .select("email, email_alerts, push_alerts, expo_push_token")
+      .order("id")
+      .range(from, to),
+  );
   if (error) throw new Error(error.message);
 
-  const rows = profiles ?? [];
   let mailed = 0;
   let pushed = 0;
   const pushBatch: {
@@ -216,7 +221,7 @@ export async function dispatchWeeklyVitrinNudges(
         tag: "weekly-nudge",
         mode: send ? "send" : "dry",
         nudgeId: nudge.id,
-        email: email || null,
+        email: maskEmail(email),
         mail: wantEmail,
         push: wantPush,
       }),

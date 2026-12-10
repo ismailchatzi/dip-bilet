@@ -586,6 +586,8 @@ export async function matchDestFromDb(
     rematchMode?: boolean;
     /** Bu kadar aday zaten bitti (başarı/skip/defer) — kaldığı yerden. */
     startAttempt?: number;
+    /** Yalnız bu tarihler ("gidiş|dönüş") — ertelenen adayın tekrar denemesi. */
+    onlyPairs?: string[];
     seedPending?: RtPending[];
     onAttemptDone?: (info: {
       attempts: number;
@@ -607,6 +609,11 @@ export async function matchDestFromDb(
       (b.discountPercent ?? 0) - (a.discountPercent ?? 0) ||
       a.price - b.price,
   );
+
+  if (opts?.onlyPairs) {
+    const only = new Set(opts.onlyPairs);
+    drafts = drafts.filter((d) => only.has(`${d.outboundDate}|${d.returnDate}`));
+  }
 
   const rematchMode = opts?.rematchMode === true;
   const maxCandidates = rematchMode
