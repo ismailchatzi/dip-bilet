@@ -67,6 +67,8 @@ function parseChunk(raw: string | undefined): number | undefined {
   return Math.floor(n);
 }
 
+const START_DAY_ATTEMPTS = 3;
+
 /** İkinci süreç yok. start day için eski kilidi çal (04:00 kaçmasın). */
 async function claimWorkerOrExit(
   why: string,
@@ -113,8 +115,11 @@ async function claimLeaseOrExit(
   process.exit(0);
 }
 
-async function drain(force = false) {
+/** Son tick sonucu: start day kaybolan iş yazımını yakalamak için. */
+async function drain(force = false): Promise<{ skipped?: string; ticks: number }> {
+  let ticks = 0;
   for (;;) {
+    ticks += 1;
     // force=true: start day/near sahibi süreç. Cron drain force=false (çakışmasın).
     const result = await runScrappaTick(force);
     const pausedUntil =
@@ -142,9 +147,9 @@ async function drain(force = false) {
     );
 
     // Cron drain: canlı start-day/drain varken süreç fırtınası yapma
-    if (!force && skipped === "dilim çalışıyor") return;
+    if (!force && skipped === "dilim çalışıyor") return { skipped, ticks };
 
-    if (!result.running) return;
+    if (!result.running) return { skipped, ticks };
     if ("paused" in result && result.paused) {
       const wait = pausedUntil
         ? Date.parse(pausedUntil) - Date.now()
@@ -244,14 +249,25 @@ async function main() {
         const [c1, c2] = fullChunksForWeekday();
         console.log("day chunks", fullChunkRange(c1), fullChunkRange(c2));
       }
-      const started = await startScrappaDay({
-        force: process.argv.includes("--force"),
-        chunk: chunkArg,
-      });
-      console.log("start day", started);
-      if (!started.ok) process.exit(1);
-      await drain(true);
-      return;
+      // 04:00'te A aynı satırı yazarken B'nin yeni işi araya giren eski kopyayla
+      // ezilebiliyor (23 Ara: B bütün gün başlamadı). İlk tick "iş yok" derse
+      // günü tekrar başlat; günün dilimleri haftanın gününden geldiği için aynı iş.
+      for (let attempt = 1; attempt <= START_DAY_ATTEMPTS; attempt++) {
+        const started = await startScrappaDay({
+          force: process.argv.includes("--force"),
+          chunk: chunkArg,
+        });
+        console.log("start day", started);
+        if (!started.ok) process.exit(1);
+        const end = await drain(true);
+        if (!(end.ticks === 1 && end.skipped === "iş yok")) return;
+        console.warn(
+          `start day: yeni iş ezilmiş (deneme ${attempt}/${START_DAY_ATTEMPTS}) — tekrar başlatılıyor`,
+        );
+        await sleep(3_000 * attempt);
+      }
+      console.error("start day: iş yazılamadı — elle bakılmalı");
+      process.exit(1);
     }
 
     const window = parseWindow(mode);

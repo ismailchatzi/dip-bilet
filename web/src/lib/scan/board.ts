@@ -84,7 +84,17 @@ function newerRematchJob(
   return newerByHeartbeat(a, b);
 }
 
-/** Cron: sadece güncellenen parçayı yazar, diğerini korur */
+const PATCH_MAX_ATTEMPTS = 12;
+
+/**
+ * Cron: sadece güncellenen parçayı yazar, diğerini korur.
+ *
+ * A, B, uzak hat ve Google Deals aynı satıra yazıyor. Eskiden "oku → birleştir →
+ * üstüne yaz" arasında başka biri yazarsa onun yazdığı kayboluyordu (23 Ara:
+ * B'nin günlük işi silindi, B bütün gün taramadı). Artık yazım yalnız satır
+ * okuduğumuzdan beri değişmediyse geçer (updated_at eşleşmesi); değiştiyse
+ * yeniden okuyup yeniden birleştirir.
+ */
 export async function patchScanBoard(
   admin: SupabaseClient,
   patch: {
@@ -92,9 +102,42 @@ export async function patchScanBoard(
     cityFares?: CityFaresPayload;
   },
 ): Promise<{ ok: boolean; error?: string }> {
-  const current = await readScanBoard(admin);
+  for (let attempt = 1; attempt <= PATCH_MAX_ATTEMPTS; attempt++) {
+    const latest = await readScanBoard(admin);
+    const row = buildPatchedRow(latest, patch);
+    if (!latest.updatedAt) {
+      const { error } = await admin
+        .from("scan_board")
+        .upsert(row, { onConflict: "id" });
+      if (error) return { ok: false, error: error.message };
+      return { ok: true };
+    }
+    const { data, error } = await admin
+      .from("scan_board")
+      .update(row)
+      .eq("id", 1)
+      .eq("updated_at", latest.updatedAt)
+      .select("id");
+    if (error) return { ok: false, error: error.message };
+    if (data && data.length > 0) return { ok: true };
+    // Araya başka yazım girdi: yeniden oku, yeniden birleştir.
+    await new Promise((r) =>
+      setTimeout(r, 40 + Math.floor(Math.random() * 120 * attempt)),
+    );
+  }
+  console.warn("scan_board: yazım çakışması sürdü — bu yazım atlandı");
+  return { ok: false, error: "scan_board yazım çakışması" };
+}
+
+function buildPatchedRow(
+  latest: ScanBoard,
+  patch: {
+    deals?: DealsPayload;
+    cityFares?: CityFaresPayload;
+  },
+) {
+  const current = latest;
   const incoming = patch.deals;
-  const latest = incoming ? await readScanBoard(admin) : current;
   const deals = incoming
     ? {
         ...incoming,
@@ -165,19 +208,12 @@ export async function patchScanBoard(
         ),
       }
     : current.deals;
-  const row = {
+  return {
     id: 1,
     deals,
     city_fares: patch.cityFares ?? current.cityFares,
     updated_at: new Date().toISOString(),
   };
-
-  const { error } = await admin.from("scan_board").upsert(row, {
-    onConflict: "id",
-  });
-
-  if (error) return { ok: false, error: error.message };
-  return { ok: true };
 }
 
 type JobKey = "scrappaJob" | "scrappaJobB" | "scrappaRematchJob" | "scrappaRematchJobB";
