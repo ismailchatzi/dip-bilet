@@ -1,5 +1,6 @@
 import {
   BENCHMARK_MODE,
+  fixedStandardUsd,
   GOOGLE_AVG_GATE,
   gateRatioForDest,
   hardFloorUsd,
@@ -70,12 +71,16 @@ function strictThresholdGate(
   const hasReference =
     typeof reference === "number" && Number.isFinite(reference) && reference > 0;
   const manualStandard = hasReference ? null : manualStandardUsd(destCode);
+  // Sabit Standart (Ankara şehirleri gibi) her zaman üstü çizili fiyattır.
+  const fixedStandard = fixedStandardUsd(destCode);
   return {
     isEligible: true,
     badge: "MUTLAK_FIRSAT",
     uiThreshold: threshold,
     strikePrice:
-      manualStandard != null && manualStandard > threshold
+      fixedStandard != null && fixedStandard > threshold
+        ? Math.round(fixedStandard)
+        : manualStandard != null && manualStandard > threshold
         ? Math.round(manualStandard)
         : strikeFromThreshold(threshold, reference),
     monthlyMedian: reference ?? null,

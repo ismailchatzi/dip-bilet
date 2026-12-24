@@ -1,11 +1,11 @@
 import { politeFetch } from "@/lib/external/http";
-import { cleanPairs, istanbulCode, skyscannerPathPair } from "@/lib/external/pairs";
+import { cleanPairs, departureAirportCode, skyscannerPathPair } from "@/lib/external/pairs";
 import type { ExternalDeal, SourceState } from "@/lib/external/types";
 
 export const FARETUS_SOURCE = "faretus";
-/** Sitenin kendi (Strapi) herkese açık API'si — İstanbul kalkışlı ilanlar, yeniden eskiye. */
+/** Sitenin kendi (Strapi) herkese açık API'si — İstanbul + Ankara kalkışlı ilanlar, yeniden eskiye. */
 const API_URL =
-  "https://api.faretus.com/api/deals?filters[OriginCity][$containsi]=istanbul&sort=publishedAt:desc&pagination[pageSize]=25";
+  "https://api.faretus.com/api/deals?filters[$or][0][OriginCity][$containsi]=istanbul&filters[$or][1][OriginCity][$containsi]=ankara&sort=publishedAt:desc&pagination[pageSize]=25";
 const SITE_URL = "https://www.faretus.com/deal/";
 
 type FaretusDeal = {
@@ -52,7 +52,7 @@ function descriptionText(d: FaretusDeal["Description"]) {
 
 export function faretusToDeal(d: FaretusDeal): ExternalDeal | null {
   if (d.Type && d.Type !== "Flight") return null;
-  const origin = d.OriginCode ? istanbulCode(d.OriginCode) : null;
+  const origin = d.OriginCode ? departureAirportCode(d.OriginCode) : null;
   if (!origin) return null;
   const dest = d.DestinationCode?.toUpperCase() ?? null;
   const link = d.BookingLink ? skyscannerPathPair(d.BookingLink) : null;
@@ -102,5 +102,5 @@ export async function readFaretus(
   const all = rows.map(faretusToDeal).filter((d): d is ExternalDeal => d != null);
   const known = await isKnown(all.map((d) => d.sourceId));
   const deals = all.filter((d) => !known.has(d.sourceId));
-  return { deals, note: `${rows.length} İstanbul ilanı, ${deals.length} yeni` };
+  return { deals, note: `${rows.length} İstanbul/Ankara ilanı, ${deals.length} yeni` };
 }

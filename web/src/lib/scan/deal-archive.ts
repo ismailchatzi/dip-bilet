@@ -1,6 +1,9 @@
+import { hubKey } from "@/lib/scan/hubs";
 import {
   dealDateChoices,
+  dealCardKey,
   dealDestCode,
+  dealHub,
   dealWithDateChoice,
   dealWithinStopLimit,
   familyLastDealFoundAt,
@@ -41,7 +44,8 @@ export function mergeShowcaseDeals(
   );
   return foldOneCardPerCity([...(latest ?? []), ...(incoming ?? [])]).filter(
     (d) => {
-      const code = dealDestCode(d);
+      // Ankara kartı "ESB:BER" ile susturulur; İstanbul Berlin'i etkilemez.
+      const code = dealCardKey(d);
       return !code || !blocked.has(code);
     },
   );
@@ -55,7 +59,7 @@ export function nextSuppressedDestCodes(
 ): string[] {
   const published = new Set(
     (incomingDeals ?? [])
-      .map((d) => dealDestCode(d))
+      .map((d) => dealCardKey(d))
       .filter((c): c is string => Boolean(c)),
   );
   return [
@@ -105,7 +109,7 @@ export function isWithinArchiveKeep(deal: Deal, today = turkeyTodayIso()) {
 }
 
 export function archiveTripKey(deal: Deal) {
-  return `${dealDestCode(deal)}|${deal.outboundDate ?? ""}|${deal.returnDate ?? ""}`;
+  return `${hubKey(dealHub(deal), dealDestCode(deal))}|${deal.outboundDate ?? ""}|${deal.returnDate ?? ""}`;
 }
 
 export function splitLiveAndArchive(
@@ -163,7 +167,7 @@ export function mergeCityLows(
       const trips = [deal, ...dealDateChoices(deal).map((c) => dealWithDateChoice(deal, c))];
       for (const trip of trips) {
         if (!isCityLowCandidate(trip)) continue;
-        const key = dealDestCode(trip);
+        const key = hubKey(dealHub(trip), dealDestCode(trip));
         const cur = best.get(key);
         const tf = trip.foundAt ?? "";
         const cf = cur?.foundAt ?? "";

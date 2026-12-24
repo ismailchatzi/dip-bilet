@@ -132,8 +132,9 @@ export type ScrappaRematchJob = {
     Array<{
       deal: Deal;
       booking?: {
-        origin: "IST" | "SAW";
+        origin: string;
         destCode: string;
+        gateKey?: string;
         airport?: string;
         departureDate: string;
         listPrice: number;

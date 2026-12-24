@@ -1,3 +1,4 @@
+import { ANKARA_DESTINATIONS } from "@/lib/scan/ankara-targets";
 import { SCRAPPA_DESTINATIONS } from "@/lib/scan/scrappa-targets";
 import type { SeenDestination } from "@/lib/types";
 
@@ -12,13 +13,17 @@ function displayLabel(name: string, code: string) {
   return `${name.toLocaleUpperCase("tr-TR")}-${code}`;
 }
 
-/** Scrappa 21 — statik taban (katalog boşken / SSR fallback). */
-export const DESTINATION_OPTIONS: DestinationOption[] =
-  SCRAPPA_DESTINATIONS.map((route) => ({
-    code: route.code,
-    name: route.name,
-    displayLabel: displayLabel(route.name, route.code),
-  }));
+/** Taranan şehirler (İstanbul + Ankara'ya özgü olanlar) — statik taban. */
+export const DESTINATION_OPTIONS: DestinationOption[] = [
+  ...SCRAPPA_DESTINATIONS,
+  ...ANKARA_DESTINATIONS.filter(
+    (a) => !SCRAPPA_DESTINATIONS.some((d) => d.code === a.code),
+  ),
+].map((route) => ({
+  code: route.code,
+  name: route.name,
+  displayLabel: displayLabel(route.name, route.code),
+}));
 
 export function optionsFromSeenDestinations(
   seen: SeenDestination[] | null | undefined,

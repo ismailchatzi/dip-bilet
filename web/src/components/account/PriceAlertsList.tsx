@@ -7,7 +7,7 @@ import {
   type PriceAlertRow,
 } from "@/components/vitrin/PriceAlertForm";
 import { formatDealMoney } from "@/lib/deal-display";
-import { findTrackedDestination } from "@/lib/scan/scrappa-targets";
+import { findKnownDestination as findTrackedDestination } from "@/lib/scan/scrappa-targets";
 import { useEffect, useState } from "react";
 
 export function PriceAlertsList() {

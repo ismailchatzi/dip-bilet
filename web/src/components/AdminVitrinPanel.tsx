@@ -21,8 +21,8 @@ type FormState = {
   returnDate: string;
   price: string;
   referencePrice: string;
-  origin: "IST" | "SAW";
-  returnOrigin: "IST" | "SAW" | "";
+  origin: "IST" | "SAW" | "ESB";
+  returnOrigin: "IST" | "SAW" | "ESB" | "";
   airline: string;
   googleFlightsUrl: string;
   dealBadge: "MUTLAK_FIRSAT" | "SEZONLUK_DIP";
@@ -363,12 +363,13 @@ export function AdminVitrinPanel() {
                 onChange={(e) =>
                   setForm((f) => ({
                     ...f,
-                    origin: e.target.value as "IST" | "SAW",
+                    origin: e.target.value as "IST" | "SAW" | "ESB",
                   }))
                 }
               >
                 <option value="IST">IST</option>
                 <option value="SAW">SAW</option>
+                <option value="ESB">ESB (Ankara)</option>
               </select>
             </label>
             <label className="auth-field">
@@ -378,13 +379,14 @@ export function AdminVitrinPanel() {
                 onChange={(e) =>
                   setForm((f) => ({
                     ...f,
-                    returnOrigin: e.target.value as "IST" | "SAW" | "",
+                    returnOrigin: e.target.value as "IST" | "SAW" | "ESB" | "",
                   }))
                 }
               >
                 <option value="">Gidiş ile aynı</option>
                 <option value="IST">IST</option>
                 <option value="SAW">SAW</option>
+                <option value="ESB">ESB (Ankara)</option>
               </select>
             </label>
           </div>
@@ -496,7 +498,7 @@ export function AdminVitrinPanel() {
             {manual.map((d) => (
               <li key={d.id} className="admin-vitrin__list-row">
                 <span>
-                  <strong>{d.destination}</strong> — ${d.price}
+                  {d.id.split(":")[2] ?? ""} → <strong>{d.destination}</strong> — ${d.price}
                   {d.outboundDate && d.returnDate
                     ? ` · ${d.outboundDate} → ${d.returnDate}`
                     : null}

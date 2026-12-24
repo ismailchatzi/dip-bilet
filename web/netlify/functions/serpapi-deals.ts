@@ -1,5 +1,5 @@
 /**
- * Google Deals — TR: 01, 03, 07, 12, 14, 17, 19, 22
+ * Google Deals — TR: 01, 03, 07, 12, 14, 17, 19, 22 (07 ve 17 Ankara ESB, diğerleri İstanbul)
  * UTC: 22, 00, 04, 09, 11, 14, 16, 19
  */
 function siteBase() {

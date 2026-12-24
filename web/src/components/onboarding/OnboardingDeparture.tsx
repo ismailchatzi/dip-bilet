@@ -83,7 +83,7 @@ export function OnboardingDeparture({
           id="departure-search"
           type="search"
           className="onboarding-search__input"
-          placeholder="Örn. is, istanbul, saw..."
+          placeholder="Örn. istanbul, saw, ankara..."
           value={query}
           autoComplete="off"
           onFocus={() => setOpen(true)}
@@ -125,7 +125,7 @@ export function OnboardingDeparture({
 
         {open && query && options.length === 0 ? (
           <p className="onboarding-search__empty">
-            Eşleşen kalkış yok. Şimdilik yalnız İstanbul açık.
+            Eşleşen kalkış yok. Şimdilik İstanbul ve Ankara açık.
           </p>
         ) : null}
       </div>

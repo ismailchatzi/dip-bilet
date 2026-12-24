@@ -6,7 +6,7 @@ import { VitrinFilters } from "@/components/vitrin/VitrinFilters";
 import { DealCard } from "@/components/vitrin/DealCard";
 import { airportCoord, type AirportCoord } from "@/lib/airport-coords";
 import {
-  airportsFromDepartureCode,
+  VITRIN_ORIGIN_AIRPORTS,
   type DepartureAirport,
 } from "@/lib/departures";
 import { destinationByCode } from "@/lib/destinations";
@@ -37,12 +37,11 @@ export function AccountDeals() {
   const [destCoords, setDestCoords] = useState<Record<string, AirportCoord>>({});
   const [warning, setWarning] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
-  const [airports, setAirports] = useState<DepartureAirport[]>(
-    airportsFromDepartureCode("IST"),
-  );
+  // Kalkış filtresi: İstanbul (IST, SAW) + Ankara (ESB); kartlar karışık, seçilen kalkış kalır.
+  const airports: DepartureAirport[] = VITRIN_ORIGIN_AIRPORTS;
   const [dests, setDests] = useState<{ code: string; name: string }[]>([]);
   const [selectedOrigins, setSelectedOrigins] = useState<string[]>(
-    airportsFromDepartureCode("IST").map((a) => a.code),
+    VITRIN_ORIGIN_AIRPORTS.map((a) => a.code),
   );
   const [selectedDests, setSelectedDests] = useState<string[]>([]);
   const [selectedFlightTypes, setSelectedFlightTypes] = useState<
@@ -57,7 +56,6 @@ export function AccountDeals() {
 
     async function load() {
       const supabase = createClient();
-      let departureCode = "IST";
       let destCodes: string[] = [];
 
       if (supabase) {
@@ -67,19 +65,15 @@ export function AccountDeals() {
         if (user) {
           const { data: profile } = await supabase
             .from("profiles")
-            .select("departure_code, destination_codes")
+            .select("destination_codes")
             .eq("id", user.id)
             .maybeSingle();
-          if (profile?.departure_code) departureCode = profile.departure_code;
           destCodes = profile?.destination_codes ?? [];
         }
       }
 
       if (!active) return;
 
-      const nextAirports = airportsFromDepartureCode(departureCode);
-      setAirports(nextAirports);
-      setSelectedOrigins(nextAirports.map((a) => a.code));
       setDests(
         destCodes
           .map((code) => {

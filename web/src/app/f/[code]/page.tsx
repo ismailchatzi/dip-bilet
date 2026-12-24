@@ -10,12 +10,14 @@ import {
   dealCityTitle,
   dealDestCode,
   dealFoundLabel,
+  dealHub,
   dealStopsLabel,
   displayDealDiscountPercent,
   displayDealPrice,
   formatDealMoney,
 } from "@/lib/deal-display";
 import { destPhotoSets } from "@/lib/destination-photos";
+import { hubCityLabel } from "@/lib/scan/hubs";
 import { getLandingData, maskedDateRange, tripMonths } from "@/lib/landing";
 import { normalizePrefCity } from "@/lib/landing-pref";
 
@@ -38,7 +40,7 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
     };
   }
   const price = formatDealMoney(displayDealPrice(deal.price), deal.currency);
-  const title = `İstanbul → ${dealCityName(deal)} ${price} gidiş-dönüş — Dip Bilet`;
+  const title = `${hubCityLabel(dealHub(deal))} → ${dealCityName(deal)} ${price} gidiş-dönüş — Dip Bilet`;
   const description = `${tripMonths(deal) ?? ""} uçuşları için yakaladığımız dip fiyat. Tarihler ve bilet linki üyelere açık.`;
   const image = destPhotoSets(dealDestCode(deal) || deal.destination)[0]?.full ?? deal.photoUrl?.trim();
   return {
@@ -90,7 +92,7 @@ export default async function LandingPage({ params }: PageProps) {
             </DestPhoto>
 
             <div className="landing-hero__body">
-              <p className="landing-hero__kicker">İstanbul’dan dip fırsat</p>
+              <p className="landing-hero__kicker">{hubCityLabel(dealHub(deal))}’dan dip fırsat</p>
               <h1>{dealCityName(deal)}</h1>
               <p className="landing-hero__price">
                 <strong>{formatDealMoney(displayDealPrice(deal.price), deal.currency)}</strong>
@@ -136,7 +138,7 @@ export default async function LandingPage({ params }: PageProps) {
         <section className="landing-why">
           <h2>Dip Bilet nedir?</h2>
           <ul>
-            <li>İstanbul’dan 28 şehre her gün binlerce bilet fiyatı tarıyoruz.</li>
+            <li>İstanbul ve Ankara’dan onlarca şehre her gün binlerce bilet fiyatı tarıyoruz.</li>
             <li>
               Yalnızca normal fiyatının belirgin altına inen biletleri doğrulayıp
               gösteriyoruz.

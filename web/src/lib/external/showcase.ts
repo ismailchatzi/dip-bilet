@@ -2,7 +2,9 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import {
   BOOKING_DISPLAY_FACTOR,
   canonicalDestCode,
+  dealCardKey,
   dealDestCode,
+  dealHub,
   displayDealPrice,
   foldOneCardPerCity,
   googleFlightsSearchUrl,
@@ -13,13 +15,15 @@ import { notifyNewDeals } from "@/lib/notify-new-deals";
 import { readScanBoard, patchScanBoard } from "@/lib/scan/board";
 import { foldShowcase } from "@/lib/scan/deal-archive";
 import { passesDealThresholdGate } from "@/lib/scan/dip-gate";
+import { hubCityLabel, hubKey, hubOfAirport } from "@/lib/scan/hubs";
 import {
+  fixedStandardUsd,
   hardFloorUsd,
   manualStandardUsd,
   strikeFromThreshold,
 } from "@/lib/scan/showcase-config";
 import {
-  findTrackedDestination,
+  findKnownDestination as findTrackedDestination,
   trackedDestinationLabel,
 } from "@/lib/scan/scrappa-targets";
 import type { Deal, DealsPayload } from "@/lib/types";
@@ -37,7 +41,7 @@ export function rawPriceForDisplay(fullUsd: number): number {
 export type ExternalCardInput = {
   /** Uçulan varış havalimanı (PVG, BGY…) */
   airport: string;
-  origin: "IST" | "SAW";
+  origin: "IST" | "SAW" | "ESB";
   outboundDate: string;
   returnDate: string;
   /** Kaynağın tam fiyatı, USD — kartta aynen görünür */
@@ -143,7 +147,12 @@ export function buildExternalCard(
 ): { ok: true; card: Deal } | { ok: false; reason: ExternalCardSkip } {
   const airport = input.airport.trim().toUpperCase();
   const city = canonicalDestCode(airport);
-  const template = (board?.deals ?? []).find((d) => dealDestCode(d) === city);
+  // Ankara kalkışı Ankara eşiğiyle ("ESB:BER"), İstanbul'unki İstanbul eşiğiyle.
+  const hub = hubOfAirport(input.origin);
+  const gateKey = hubKey(hub, city);
+  const template = (board?.deals ?? []).find(
+    (d) => dealDestCode(d) === city && dealHub(d) === hub,
+  );
 
   const named = cityNameFor(city, board, input.cityName);
   const fallbackName = input.cityName?.trim();
@@ -151,9 +160,9 @@ export function buildExternalCard(
     named ||
     (fallbackName && !/^[A-Z]{3}$/i.test(fallbackName) ? fallbackName : airport);
 
-  const threshold = template?.thresholdPrice ?? hardFloorUsd(city);
+  const threshold = template?.thresholdPrice ?? hardFloorUsd(gateKey);
   if (threshold == null || threshold <= 0) return { ok: false, reason: "esik_yok" };
-  const standard = manualStandardUsd(city);
+  const standard = fixedStandardUsd(gateKey) ?? manualStandardUsd(gateKey);
   const strike =
     template?.averagePrice ??
     (standard != null && standard > threshold
@@ -201,7 +210,7 @@ export function buildExternalCard(
       input.origin,
       input.returnDate,
     ),
-    departureLabel: `İstanbul (${input.origin})`,
+    departureLabel: `${hubCityLabel(hub)} (${input.origin})`,
     foundAt: now,
     verifiedAt: now,
     lastCheckedAt: now,
@@ -236,10 +245,10 @@ export async function publishExternalCard(
 }
 
 function tripOnBoard(board: DealsPayload | null, card: Deal) {
-  const city = dealDestCode(card);
+  const key = dealCardKey(card);
   return (board?.deals ?? []).some(
     (d) =>
-      dealDestCode(d) === city &&
+      dealCardKey(d) === key &&
       [d, ...(d.dateOptions ?? [])].some(
         (o) => o.outboundDate === card.outboundDate && o.returnDate === card.returnDate,
       ),
@@ -253,9 +262,9 @@ async function writeExternalCard(
 ): Promise<{ ok: boolean; hero: boolean; error?: string }> {
   const board = await readScanBoard(admin);
   const previous = board.deals?.deals ?? [];
-  const city = dealDestCode(card);
-  const sameCity = previous.filter((d) => dealDestCode(d) === city);
-  const rest = previous.filter((d) => dealDestCode(d) !== city);
+  const key = dealCardKey(card);
+  const sameCity = previous.filter((d) => dealCardKey(d) === key);
+  const rest = previous.filter((d) => dealCardKey(d) !== key);
   const merged = foldOneCardPerCity([...sameCity, card]);
   const hero = merged.some((d) => d.id === card.id);
 

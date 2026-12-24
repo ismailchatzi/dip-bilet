@@ -13,11 +13,11 @@ const FAQS: Array<{ q: string; a: string }> = [
   },
   {
     q: "Yurt içi ve yurt dışı destinasyonlara bakıyor musunuz?",
-    a: "Şimdilik İstanbul (IST / SAW) çıkışlı yurt içi, yurt dışı ve seçili destinasyonlara odaklanıyoruz. Liste büyüdükçe genişleyecek.",
+    a: "Şimdilik İstanbul (IST / SAW) ve Ankara (ESB) çıkışlı yurt içi, yurt dışı ve seçili destinasyonlara odaklanıyoruz. Liste büyüdükçe genişleyecek.",
   },
   {
     q: "Türkiye dışından da üye olabilir miyim?",
-    a: "Evet, üye olabilirsin. Taramalar şu an İstanbul kalkışlı fırsatlar için çalışıyor.",
+    a: "Evet, üye olabilirsin. Taramalar şu an İstanbul ve Ankara kalkışlı fırsatlar için çalışıyor.",
   },
   {
     q: "SMS bildirimi gönderebilir misiniz?",

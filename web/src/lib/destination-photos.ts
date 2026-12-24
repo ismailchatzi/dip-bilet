@@ -1,3 +1,4 @@
+import { ANKARA_DESTINATIONS } from "@/lib/scan/ankara-targets";
 import { SCRAPPA_DESTINATIONS } from "@/lib/scan/scrappa-targets";
 
 /** Dosya adları (Linux büyük/küçük harf ayırır) */
@@ -110,6 +111,10 @@ const PEXELS: Record<string, number[]> = {
   DTM: [13612319, 17108338, 29941887],
   DUB: [38271875, 31712909, 24809739],
   DUS: [27756562, 24428654, 19136551],
+  /** Ankara hattı (2026-12-24) */
+  TAS: [19227978, 40963525, 39733187],
+  VKO: [10000075, 41830350, 39931593],
+  DOH: [10742619, 31583097, 38941832],
   EDI: [29418688, 32793401, 14643999],
   EIN: [36577815, 11835604, 32851227],
   ERC: [32485973, 29653763],
@@ -187,6 +192,10 @@ const PHOTO_ALIAS: Record<string, string> = {
   SAO: "GRU",
   BUE: "EZE",
   BUH: "OTP",
+  /** Moskova: Vnukovo dışındaki havalimanları da aynı set */
+  SVO: "VKO",
+  DME: "VKO",
+  MOW: "VKO",
 };
 
 /** Şehre ait set yokken kart düşmesin — belirli bir destinasyon değil. */
@@ -325,7 +334,7 @@ export function sourcePhotoForMail(codeOrName: string) {
   return remote || fallbackDestPhotoUrl();
 }
 
-for (const dest of SCRAPPA_DESTINATIONS) {
+for (const dest of [...SCRAPPA_DESTINATIONS, ...ANKARA_DESTINATIONS]) {
   NAME_TO_CODE[dest.name.toLocaleLowerCase("tr-TR")] = dest.code;
   NAME_TO_CODE[dest.code.toLowerCase()] = dest.code;
 }

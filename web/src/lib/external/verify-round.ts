@@ -9,10 +9,17 @@
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { canonicalDestCode, dealDateChoices, dealDestCode, displayDealPrice } from "@/lib/deal-display";
+import {
+  canonicalDestCode,
+  dealDateChoices,
+  dealDestCode,
+  dealHub,
+  displayDealPrice,
+} from "@/lib/deal-display";
+import { hubOfAirport } from "@/lib/scan/hubs";
 import { buildExternalCard, publishExternalCard } from "@/lib/external/showcase";
 import { destNameFromTitle } from "@/lib/external/ucuzaucak";
-import { istanbulCode } from "@/lib/external/pairs";
+import { departureAirportCode } from "@/lib/external/pairs";
 import type { ExternalDatePair } from "@/lib/external/types";
 import { scrappaRoundTrip, ScrappaUnavailableError } from "@/lib/providers/scrappa";
 import { readScanBoard } from "@/lib/scan/board";
@@ -72,7 +79,7 @@ type Row = {
 };
 type Trip = {
   key: string;
-  origin: "IST" | "SAW";
+  origin: "IST" | "SAW" | "ESB";
   airport: string;
   out: string;
   ret: string;
@@ -129,17 +136,25 @@ function verifyOf(row: Row): VerifyInfo {
  * Telegram mesajı havalimanını açık yazar. Diğer kaynaklarda "İstanbul" (ISTA = tüm havalimanları)
  * kayıtta IST'ye dönmüş olabilir → iki havalimanı da sorulur.
  */
-function rowOrigins(row: Row, from: string): ("IST" | "SAW")[] {
-  const code = istanbulCode(from);
+function rowOrigins(row: Row, from: string): ("IST" | "SAW" | "ESB")[] {
+  const code = departureAirportCode(from);
   if (!code) return [];
+  // Ankara tek havalimanı (ESB).
+  if (code === "ESB") return ["ESB"];
   return row.source === "telegram" ? [code] : ["IST", "SAW"];
 }
 
-type RowTrip = { key: string; origin: "IST" | "SAW"; airport: string; out: string; ret: string };
+type RowTrip = {
+  key: string;
+  origin: "IST" | "SAW" | "ESB";
+  airport: string;
+  out: string;
+  ret: string;
+};
 
 function rowTrips(row: Row, minOut: string): RowTrip[] {
   const pairs = (row.date_pairs ?? [])
-    .filter((p) => p.ret && p.out >= minOut && p.ret >= p.out && istanbulCode(p.from))
+    .filter((p) => p.ret && p.out >= minOut && p.ret >= p.out && departureAirportCode(p.from))
     .slice(0, PAIRS_PER_ROW);
   const trips: RowTrip[] = [];
   for (const p of pairs) {
@@ -166,8 +181,9 @@ function laneBusy(board: DealsPayload | null, insideLaneA = false): string | nul
 /** Vitrinde aynı tarih aynı ya da daha ucuz fiyatla zaten var mı? */
 function alreadyShown(board: DealsPayload | null, trip: Trip) {
   const city = canonicalDestCode(trip.airport);
+  const hub = hubOfAirport(trip.origin);
   for (const deal of board?.deals ?? []) {
-    if (dealDestCode(deal) !== city) continue;
+    if (dealDestCode(deal) !== city || dealHub(deal) !== hub) continue;
     for (const c of dealDateChoices(deal)) {
       if (c.outboundDate === trip.out && c.returnDate === trip.ret) {
         if (displayDealPrice(c.price) <= Math.round(trip.usd)) return true;

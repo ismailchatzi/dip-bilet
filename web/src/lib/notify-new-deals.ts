@@ -1,9 +1,12 @@
 import { dealAlertEmailContent, dealAlertSmsContent } from "@/lib/deal-alerts";
 import {
+  dealCardKey,
   dealCityKey,
+  dealHub,
   normalizeDestinationCode,
   showcaseTripDeals,
 } from "@/lib/deal-display";
+import { hubOfDepartureCode } from "@/lib/scan/hubs";
 import { sendEmail } from "@/lib/email";
 import { dealAlertPushContent, sendExpoPush } from "@/lib/expo-push";
 import { maskEmail } from "@/lib/mask-email";
@@ -24,16 +27,24 @@ export type NotifyEvent = {
   previousPrice?: number;
 };
 
+/** Ankara Berlin ile İstanbul Berlin aynı tarihte ayrı olay (anahtar "ESB:BER"). */
 function tripKey(deal: Deal) {
-  return `${dealCityKey(deal)}|${deal.outboundDate ?? ""}|${deal.returnDate ?? ""}`;
+  return `${dealCardKey(deal)}|${deal.outboundDate ?? ""}|${deal.returnDate ?? ""}`;
 }
 
-function relevantForUser(deals: Deal[], destCodes: string[] | null) {
+/** Üyenin şehirleri + kalkışı: İstanbul üyesine Ankara kartı gitmez, tersi de. */
+function relevantForUser(
+  deals: Deal[],
+  destCodes: string[] | null,
+  departureCode?: string | null,
+) {
   if (!destCodes || destCodes.length === 0) return [];
+  const hub = hubOfDepartureCode(departureCode);
   const set = new Set(
     destCodes.map((c) => normalizeDestinationCode(c)).filter(Boolean),
   );
   return deals.filter((d) => {
+    if (dealHub(d) !== hub) return false;
     const city = normalizeDestinationCode(dealCityKey(d));
     return city !== "" && set.has(city);
   });
@@ -162,7 +173,7 @@ export async function notifyNewDeals(
     admin
       .from("profiles")
       .select(
-        "email, phone, phone_verified, destination_codes, email_alerts, sms_alerts, push_alerts, expo_push_token",
+        "email, phone, phone_verified, departure_code, destination_codes, email_alerts, sms_alerts, push_alerts, expo_push_token",
       )
       .order("id")
       .range(from, to),
@@ -189,7 +200,7 @@ export async function notifyNewDeals(
   }[] = [];
 
   for (const p of profiles) {
-    const mine = relevantForUser(fresh, p.destination_codes ?? []);
+    const mine = relevantForUser(fresh, p.destination_codes ?? [], p.departure_code);
     const destNorm = (p.destination_codes ?? []).map(normalizeDestinationCode);
     const mineCities = [...new Set(mine.map((d) => dealCityKey(d)))];
 

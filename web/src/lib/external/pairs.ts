@@ -32,6 +32,13 @@ export function istanbulCode(code: string) {
   return c === "SAW" ? "SAW" : c === "IST" || c === "ISTA" ? "IST" : null;
 }
 
+/** Taranan kalkış: İstanbul (IST / SAW, ISTA = tüm İstanbul) veya Ankara (ESB, ANKA = Ankara). */
+export function departureAirportCode(code: string): "IST" | "SAW" | "ESB" | null {
+  const c = code.toUpperCase();
+  if (c === "ESB" || c === "ANK" || c === "ANKA") return "ESB";
+  return istanbulCode(c);
+}
+
 function yymmdd(s: string) {
   return /^\d{6}$/.test(s) ? `20${s.slice(0, 2)}-${s.slice(2, 4)}-${s.slice(4, 6)}` : null;
 }
@@ -46,7 +53,7 @@ export function skyscannerPathPair(url: string): ExternalDatePair | null {
   const out = yymmdd(m[3]!);
   if (!out) return null;
   return {
-    from: istanbulCode(m[1]!) ?? m[1]!.toUpperCase().slice(0, 3),
+    from: departureAirportCode(m[1]!) ?? m[1]!.toUpperCase().slice(0, 3),
     to: m[2]!.toUpperCase().slice(0, 3),
     out,
     ret: m[4] ? yymmdd(m[4]) : null,

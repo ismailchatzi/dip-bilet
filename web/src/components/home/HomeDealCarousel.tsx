@@ -64,7 +64,7 @@ export function HomeDealCarousel({ deals }: { deals: Deal[] }) {
         <div>
           <h2>Son yakalanan fırsatlar</h2>
           <p>
-            İstanbul’dan her şehir için bugüne kadar yakaladığımız en dip fiyat.
+            İstanbul ve Ankara’dan her şehir için bugüne kadar yakaladığımız en dip fiyat.
             Süresi dolmuş olabilir; tarihler ve yeni fırsatlar üyelerde.
           </p>
         </div>

@@ -1,5 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { findTrackedDestination } from "@/lib/scan/scrappa-targets";
+import { findKnownDestination as findTrackedDestination } from "@/lib/scan/scrappa-targets";
 
 /**
  * Google Deals bazen tek yön fiyatını gidiş-dönüş diye verir (ör. FRA 66$ = gidiş tek yönü).

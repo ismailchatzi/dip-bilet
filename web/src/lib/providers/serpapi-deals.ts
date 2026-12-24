@@ -111,7 +111,7 @@ function normalizeSearchapiDeals(raw: SearchapiDealRaw[]): SerpapiDealHit[] {
 }
 
 async function fetchFromSerpapi(
-  departureId: "IST" | "SAW",
+  departureId: "IST" | "SAW" | "ESB",
   apiKey: string,
 ): Promise<{ ok: boolean; deals: SerpapiDealHit[]; error?: string }> {
   const params = new URLSearchParams({
@@ -147,7 +147,7 @@ async function fetchFromSerpapi(
 }
 
 async function fetchFromSearchapi(
-  departureId: "IST" | "SAW",
+  departureId: "IST" | "SAW" | "ESB",
   apiKey: string,
 ): Promise<{ ok: boolean; deals: SerpapiDealHit[]; error?: string }> {
   const params = new URLSearchParams({
@@ -185,7 +185,7 @@ export function googleDealsProviderPreference(): GoogleDealsProvider | "auto" {
  * `provider` verilirse yalnız o kaynak; yoksa GOOGLE_DEALS_PROVIDER / auto (SerpApi → SearchApi).
  */
 export async function fetchGoogleDeals(
-  departureId: "IST" | "SAW" = "IST",
+  departureId: "IST" | "SAW" | "ESB" = "IST",
   opts?: { provider?: GoogleDealsProvider },
 ): Promise<{
   ok: boolean;

@@ -264,11 +264,18 @@ export function dealMatchesDests(deal: Deal, dests: string[]) {
   return dests.some((c) => c.trim().toUpperCase() === city);
 }
 
-export function cityLowDeal(deals: Deal[], code: string): Deal | null {
+/** Ankara (ESB) ya da İstanbul (IST/SAW) — Ankara Berlin ile İstanbul Berlin ayrı. */
+export function originHub(origin: string) {
+  return origin.trim().toUpperCase() === "ESB" ? "ESB" : "IST";
+}
+
+export function cityLowDeal(deals: Deal[], code: string, origin?: string): Deal | null {
   const key = code.trim().toUpperCase();
+  const hub = origin ? originHub(origin) : null;
   let best: Deal | null = null;
   for (const d of deals) {
     if (destCode(d).toUpperCase() !== key) continue;
+    if (hub && originHub(originCode(d)) !== hub) continue;
     if (!best || d.price < best.price) best = d;
   }
   return best;
@@ -289,7 +296,9 @@ export function findDealByPushId(
       ?.trim()
       .toUpperCase();
     if (city) {
-      const byIdCity = cityLowDeal(deals, city);
+      const byIdCity = PREFIXES.has(bits[0] ?? "")
+        ? cityLowDeal(deals, city, bits[2])
+        : cityLowDeal(deals, city);
       if (byIdCity) return byIdCity;
     }
   }

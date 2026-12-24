@@ -6,6 +6,7 @@ import {
   dealCityTitle,
   dealDateChoices,
   dealDestCode,
+  dealHub,
   dealWithDateChoice,
   dealWithinStopLimit,
   isUnverifiedOneWaySum,
@@ -15,6 +16,7 @@ import { requireAuthOnboarding } from "@/lib/onboarding";
 import { readScanBoard } from "@/lib/scan/board";
 import { isLiveDeal, mergeCityLows } from "@/lib/scan/deal-archive";
 import { createClient } from "@/lib/supabase/server";
+import type { Deal } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
 
@@ -50,13 +52,15 @@ export default async function DealDetailPage({ params }: PageProps) {
     );
   if (!deal) notFound();
   const dest = dealDestCode(deal);
-  const cityDeals = live.filter((d) => dealDestCode(d) === dest);
+  // Aynı şehir + aynı kalkış (Ankara Berlin sayfasında İstanbul Berlin karışmasın).
+  const sameCard = (d: Deal) => dealDestCode(d) === dest && dealHub(d) === dealHub(deal);
+  const cityDeals = live.filter(sameCard);
   const cityLow =
     mergeCityLows(
       board.deals?.cityLows,
       board.deals?.deals,
       board.deals?.archive,
-    ).find((d) => dealDestCode(d) === dest) ?? null;
+    ).find(sameCard) ?? null;
 
   return (
     <AccountShell title={dealCityTitle(deal)} wide hideTitle>

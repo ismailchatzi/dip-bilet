@@ -44,7 +44,7 @@ export default async function Home() {
               <h3>1. Kalkışını seç</h3>
               <p>
                 Takip etmemizi istediğin kalkış noktasını belirle. Şimdilik
-                İstanbul (IST / SAW) açık.
+                İstanbul (IST / SAW) ve Ankara (ESB) açık.
               </p>
             </article>
             <article className="home-how__card">

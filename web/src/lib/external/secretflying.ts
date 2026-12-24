@@ -1,12 +1,15 @@
 import { decodeEntities, htmlToText, isBlocked, politeFetch, sleep } from "@/lib/external/http";
-import { istanbulCode, mostCommon } from "@/lib/external/pairs";
+import { departureAirportCode, mostCommon } from "@/lib/external/pairs";
 import type { ExternalDeal, SourceState } from "@/lib/external/types";
 import { skyscannerPairs } from "@/lib/external/ucuzaucak";
 import { addDaysIso, turkeyTodayIso } from "@/lib/scan/trip-rules";
 
 export const SECRETFLYING_SOURCE = "secretflying";
 /** Site genelinde bot koruması var; RSS / API / kategori sayfaları 403, arama sayfası açık. */
-const SEARCH_URL = "https://www.secretflying.com/?s=istanbul";
+const SEARCH_URLS = [
+  "https://www.secretflying.com/?s=istanbul",
+  "https://www.secretflying.com/?s=ankara",
+];
 const DETAIL_GAP_MS = 5_000;
 const MAX_DETAILS_PER_RUN = 3;
 /** Detay açılmazsa ilan bu kadar gün sonraki turlarda yeniden denenir, sonra liste bilgisiyle kaydedilir. */
@@ -70,12 +73,22 @@ export function parseSecretFlyingTitle(title: string) {
   };
 }
 
-/** Kalkış İstanbul mu? Kategori `istanbul` = kalkış şehri (varış `_istanbul`). */
+const DEPARTURE_CITY = /istanbul|ankara/i;
+
+/** Kalkış İstanbul / Ankara mı? Kategori `istanbul` = kalkış şehri (varış `_istanbul`). */
 export function fromIstanbul(card: SecretFlyingCard) {
-  if (card.categories.includes("istanbul")) return true;
+  if (card.categories.includes("istanbul") || card.categories.includes("ankara")) return true;
   const t = parseSecretFlyingTitle(card.title);
-  if (t.from && /istanbul/i.test(t.from)) return true;
-  return t.viceVersa && !!t.to && /istanbul/i.test(t.to);
+  if (t.from && DEPARTURE_CITY.test(t.from)) return true;
+  return t.viceVersa && !!t.to && DEPARTURE_CITY.test(t.to);
+}
+
+/** Ankara kalkışlı ilan (tarih linki yoksa kalkış kodu buradan). */
+function fromAnkara(card: SecretFlyingCard) {
+  if (card.categories.includes("ankara")) return true;
+  const t = parseSecretFlyingTitle(card.title);
+  if (t.from && /ankara/i.test(t.from)) return true;
+  return t.viceVersa && !!t.to && /ankara/i.test(t.to);
 }
 
 function stopsFrom(categories: string[]) {
@@ -94,11 +107,20 @@ export async function readSecretFlying(
   state: SourceState,
   isKnown: (ids: string[]) => Promise<Set<string>>,
 ): Promise<{ deals: ExternalDeal[]; note: string }> {
-  const list = await politeFetch(SEARCH_URL, state);
-  if (list.status === "blocked") return { deals: [], note: `engel ${list.code} → ${state.blockedUntil} kadar bekle` };
-  if (list.status !== "ok") return { deals: [], note: list.status === "error" ? `hata: ${list.message}` : "değişiklik yok" };
+  const cards: SecretFlyingCard[] = [];
+  for (const [i, url] of SEARCH_URLS.entries()) {
+    if (i > 0) await sleep(DETAIL_GAP_MS);
+    const list = await politeFetch(url, state);
+    if (list.status === "blocked") return { deals: [], note: `engel ${list.code} → ${state.blockedUntil} kadar bekle` };
+    if (list.status !== "ok") {
+      if (i === 0) return { deals: [], note: list.status === "error" ? `hata: ${list.message}` : "değişiklik yok" };
+      continue;
+    }
+    for (const c of parseSecretFlyingCards(list.body)) {
+      if (!cards.some((x) => x.id === c.id)) cards.push(c);
+    }
+  }
 
-  const cards = parseSecretFlyingCards(list.body);
   const ist = cards.filter(fromIstanbul);
   const known = await isKnown(ist.map((c) => c.id));
   const fresh = ist.filter((c) => !known.has(c.id));
@@ -126,17 +148,17 @@ export async function readSecretFlying(
     const text = body ? htmlToText(body) : "";
     const pairs = body
       ? skyscannerPairs(body)
-          .filter((p) => istanbulCode(p.from))
-          .map((p) => ({ ...p, from: istanbulCode(p.from)! }))
+          .filter((p) => departureAirportCode(p.from))
+          .map((p) => ({ ...p, from: departureAirportCode(p.from)! }))
       : [];
-    const destName = t.viceVersa && t.to && /istanbul/i.test(t.to) ? t.from : t.to;
+    const destName = t.viceVersa && t.to && DEPARTURE_CITY.test(t.to) ? t.from : t.to;
     deals.push({
       source: SECRETFLYING_SOURCE,
       sourceId: card.id,
       url: card.url,
       title: card.title,
       publishedAt: card.postedOn ? `${card.postedOn}T00:00:00.000Z` : null,
-      origin: mostCommon(pairs.map((p) => p.from)) ?? "IST",
+      origin: mostCommon(pairs.map((p) => p.from)) ?? (fromAnkara(card) ? "ESB" : "IST"),
       destCode: mostCommon(pairs.map((p) => p.to)),
       price: t.price,
       currency: t.currency,
@@ -155,6 +177,6 @@ export async function readSecretFlying(
 
   return {
     deals,
-    note: `${cards.length} ilan, ${ist.length} İstanbul kalkışlı, ${fresh.length} yeni, ${opened} detay açıldı${waiting ? `, ${waiting} detay bekliyor` : ""}`,
+    note: `${cards.length} ilan, ${ist.length} İstanbul/Ankara kalkışlı, ${fresh.length} yeni, ${opened} detay açıldı${waiting ? `, ${waiting} detay bekliyor` : ""}`,
   };
 }

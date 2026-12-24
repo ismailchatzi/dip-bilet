@@ -4,9 +4,12 @@ import { foldShowcase } from "@/lib/scan/deal-archive";
 import {
   SCRAPPA_DESTINATIONS,
   cityAirportCodes,
+  destCardKey,
+  destOrigins,
   trackedDestinationLabel,
   type ScrappaDestination,
 } from "@/lib/scan/scrappa-targets";
+import { hubCityLabel, hubKey, hubOfAirport, hubOfDealId } from "@/lib/scan/hubs";
 import {
   googleFlightsSearchUrl,
   isUnverifiedOneWaySum,
@@ -79,8 +82,10 @@ type Obs = {
 };
 
 export type BookingHook = {
-  origin: "IST" | "SAW";
+  origin: string;
   destCode: string;
+  /** Eşik anahtarı (Ankara "ESB:BER"); yoksa destCode. */
+  gateKey?: string;
   /** Uçulan havalimanı (BGY…); yoksa destCode. */
   airport?: string;
   departureDate: string;
@@ -104,13 +109,10 @@ function destOf(routeKey: string) {
   return routeKey.split(">")[1] ?? "";
 }
 
-function isIstanbul(code: string) {
-  return code === "IST" || code === "SAW";
-}
-
 function departureLabel(outOrigin: string, retDest: string) {
-  if (outOrigin === retDest) return `İstanbul (${outOrigin})`;
-  return `İstanbul (${outOrigin} → ${retDest})`;
+  const city = hubCityLabel(hubOfAirport(outOrigin));
+  if (outOrigin === retDest) return `${city} (${outOrigin})`;
+  return `${city} (${outOrigin} → ${retDest})`;
 }
 
 /** Supabase/PostgREST varsayılan max ~1000 satır; .limit(8000) yetmez → sayfala. */
@@ -229,11 +231,13 @@ function collectPairs(dest: ScrappaDestination, rows: Obs[]): Pair[] {
   const airports = new Set(cityAirportCodes(dest));
   const outbound = rows.filter((r) => airports.has(destOf(r.route_key)));
   const inbound = rows.filter((r) => airports.has(originOf(r.route_key)));
+  // Yalnız bu şehrin kalkış merkezi: İstanbul IST/SAW, Ankara ESB (karışmaz).
+  const origins = new Set(destOrigins(dest));
   const cheapestPair = new Map<string, Pair>();
   for (const out of outbound) {
-    if (!isIstanbul(originOf(out.route_key))) continue;
+    if (!origins.has(originOf(out.route_key))) continue;
     for (const ret of inbound) {
-      if (!isIstanbul(destOf(ret.route_key))) continue;
+      if (!origins.has(destOf(ret.route_key))) continue;
       // RT doğrulaması tek varış koduyla: BGY’ye gidip MXP’den dönüş eşlenmez.
       if (originOf(ret.route_key) !== destOf(out.route_key)) continue;
       const nights = nightsBetween(out.outbound_date, ret.outbound_date);
@@ -336,7 +340,7 @@ function matchDestDrafts(
     }
     if (
       !isVerifyCandidate({
-        destCode: dest.code,
+        destCode: destCardKey(dest),
         syntheticTotal: pair.total,
         monthStats: stats,
       })
@@ -345,11 +349,11 @@ function matchDestDrafts(
     }
 
     const el = checkShowcaseEligibility({
-      destCode: dest.code,
+      destCode: destCardKey(dest),
       packagePrice: pair.total,
       monthStats: stats,
     });
-    const floor = hardFloorUsd(dest.code);
+    const floor = hardFloorUsd(destCardKey(dest));
     const placeholder = el.isEligible
       ? el
       : {
@@ -401,6 +405,8 @@ async function verifyWithRoundTrip(
     withBooking?: boolean;
     /** Scrappa 200 / başarılı cevap — oturum var, streak sıfırlansın. */
     onSessionOk?: () => void | Promise<void>;
+    /** Kalkış havalimanları (İstanbul IST/SAW, Ankara ESB). */
+    origins?: readonly string[];
   },
 ): Promise<RtPending | null> {
   const outDate = deal.outboundDate;
@@ -409,7 +415,7 @@ async function verifyWithRoundTrip(
   const airport = deal.destAirport || destCode;
 
   let best: {
-    origin: "IST" | "SAW";
+    origin: string;
     price: number;
     airline?: string;
     stops?: number;
@@ -419,12 +425,12 @@ async function verifyWithRoundTrip(
     flightNumber?: string;
   } | null = null;
 
-  const preferred =
-    dealOutOrigin(deal) === "IST" ? ("IST" as const) : ("SAW" as const);
-  const origins =
-    preferred === "SAW"
-      ? (["SAW", "IST"] as const)
-      : (["IST", "SAW"] as const);
+  const hubOrigins = opts?.origins ?? (["IST", "SAW"] as const);
+  const preferred = dealOutOrigin(deal);
+  const origins = hubOrigins.includes(preferred)
+    ? [preferred, ...hubOrigins.filter((o) => o !== preferred)]
+    : [...hubOrigins];
+  const gateKey = hubKey(hubOfAirport(origins[0]), destCode);
 
   for (const origin of origins) {
     try {
@@ -461,6 +467,7 @@ async function verifyWithRoundTrip(
   const booking: BookingHook = {
     origin: best.origin,
     destCode,
+    ...(gateKey !== destCode ? { gateKey } : {}),
     ...(airport !== destCode ? { airport } : {}),
     departureDate: outDate,
     listPrice: best.price,
@@ -486,7 +493,7 @@ async function verifyWithRoundTrip(
   }
 
   const el = checkShowcaseEligibility({
-    destCode,
+    destCode: gateKey,
     packagePrice: best.price,
     monthStats,
   });
@@ -542,7 +549,7 @@ export async function applyBookingToDeal(
   await opts?.onSessionOk?.();
   await sleep(SCRAPPA_REQUEST_GAP_MS);
   const el = checkShowcaseEligibility({
-    destCode: hook.destCode,
+    destCode: hook.gateKey ?? hook.destCode,
     packagePrice: booked.price,
     monthStats: hook.monthStats,
   });
@@ -652,6 +659,7 @@ export async function matchDestFromDb(
         got = await verifyWithRoundTrip(toDeal(draft), dest.code, stats, {
           withBooking: rematchMode ? false : opts?.withBooking,
           onSessionOk: opts?.onSessionOk,
+          origins: destOrigins(dest),
         });
         if (got) {
           const key = `${got.deal.outboundDate}|${got.deal.returnDate}`;
@@ -768,6 +776,10 @@ export function cardFromPending(pending: RtPending[]): Deal | null {
   };
 }
 
+/**
+ * Kartın şehir anahtarı (kalkışa göre): İstanbul "BER", Ankara "ESB:BER".
+ * Şehir kartını değiştirirken / gruplarken kullanılır; karşılaştırma destCardKey(dest) ile.
+ */
 export function destCodeFromDeal(deal: Deal) {
   if (
     deal.id.startsWith("scrappa:") ||
@@ -775,7 +787,7 @@ export function destCodeFromDeal(deal: Deal) {
     deal.id.startsWith("manual:") ||
     deal.id.startsWith("external:")
   ) {
-    return deal.id.split(":")[1] ?? "";
+    return hubKey(hubOfDealId(deal.id), deal.id.split(":")[1] ?? "");
   }
   return deal.destination.match(/\b([A-Z]{3})\b/)?.[1] ?? "";
 }
@@ -806,8 +818,8 @@ export async function publishDestShowcase(
   const fresh = card ? [card] : [];
   const board = await readScanBoard(admin);
   const previous = board.deals?.deals ?? [];
-  const others = previous.filter((d) => destCodeFromDeal(d) !== dest.code);
-  const cityPrev = previous.filter((d) => destCodeFromDeal(d) === dest.code);
+  const others = previous.filter((d) => destCodeFromDeal(d) !== destCardKey(dest));
+  const cityPrev = previous.filter((d) => destCodeFromDeal(d) === destCardKey(dest));
   const deals = [
     ...others.filter((d) => !isUnverifiedOneWaySum(d)),
     ...foldOneCardPerCity([...cityPrev, ...fresh]),

@@ -1,6 +1,7 @@
 import {
   SCRAPPA_DESTINATIONS,
   SCRAPPA_ORIGINS,
+  destOrigins,
   type ScrappaDestination,
 } from "@/lib/scan/scrappa-targets";
 
@@ -36,16 +37,13 @@ export function horizonDates(window: ScrappaWindow, now = new Date()): string[] 
 export function legsForDest(dest: ScrappaDestination): ScrappaLeg[] {
   const destName = dest.name;
   const legs: ScrappaLeg[] = [];
+  const hubOrigins = destOrigins(dest);
   if (!dest.skipPrimaryAirport) {
-    legs.push(
-      { origin: "IST", destination: dest.code, destName },
-      { origin: "SAW", destination: dest.code, destName },
-      { origin: dest.code, destination: "IST", destName },
-      { origin: dest.code, destination: "SAW", destName },
-    );
+    for (const o of hubOrigins) legs.push({ origin: o, destination: dest.code, destName });
+    for (const o of hubOrigins) legs.push({ origin: dest.code, destination: o, destName });
   }
   for (const extra of dest.extraAirports ?? []) {
-    const origins = extra.origins ?? SCRAPPA_ORIGINS;
+    const origins = extra.origins ?? hubOrigins;
     for (const o of origins) {
       legs.push({ origin: o, destination: extra.code, destName });
     }

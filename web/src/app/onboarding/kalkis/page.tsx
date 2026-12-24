@@ -26,7 +26,7 @@ export default async function OnboardingKalkisPage() {
     <OnboardingShell
       step={1}
       title="Kalkış yerini seç"
-      lead="Dip taramaları seçtiğin kalkışa göre çalışır. Şimdilik İstanbul açık; diğer şehirler sırada."
+      lead="Dip taramaları seçtiğin kalkışa göre çalışır. Şimdilik İstanbul ve Ankara açık; diğer şehirler sırada."
     >
       <OnboardingDeparture initialCode={profile?.departure_code ?? "IST"} />
     </OnboardingShell>

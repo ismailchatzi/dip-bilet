@@ -10,10 +10,11 @@ import { archiveTripKey, foldShowcase, isLiveDeal } from "@/lib/scan/deal-archiv
 import { passesGoogleDealGates } from "@/lib/scan/google-deals-gates";
 import { checkAgainstOwnOneWays } from "@/lib/scan/google-deals-sanity";
 import { routeKey, seasonKey } from "@/lib/scan/dates";
+import { hubCityLabel, hubKey, hubOfAirport } from "@/lib/scan/hubs";
 import { insertObservations, type ObservationRow } from "@/lib/scan/observations";
 import { destPhotoCode, hasDestPhotos } from "@/lib/destination-photos";
 import {
-  findTrackedDestination,
+  findKnownDestination as findTrackedDestination,
   trackedDestinationLabel,
 } from "@/lib/scan/scrappa-targets";
 import { maxStopsForDest, turkeyTodayIso } from "@/lib/scan/trip-rules";
@@ -92,11 +93,14 @@ function countryTr(raw?: string): string | undefined {
 
 function destFromHit(hit: {
   arrival_airport_code?: string;
+  departure_airport_code?: string;
   name?: string;
 }): { code: string; name: string; label?: string; airport?: string } | null {
   const arrival = String(hit.arrival_airport_code ?? "").toUpperCase();
   if (!/^[A-Z]{3}$/.test(arrival)) return null;
   if (arrival === "IST" || arrival === "SAW") return null;
+  // Ankara taramasında Ankara'ya dönen / Ankara'ya giden satır anlamsız.
+  if (arrival === "ESB" && hubOfAirport(hit.departure_airport_code) === "ESB") return null;
 
   const raw = String(hit.name ?? "")
     .replace(/\s*\([A-Z]{3}\)\s*$/, "")
@@ -127,7 +131,7 @@ function destFromHit(hit: {
 }
 
 function departureLabel(origin: string) {
-  return `İstanbul (${origin})`;
+  return `${hubCityLabel(hubOfAirport(origin))} (${origin})`;
 }
 
 function toShowcaseDeal(
@@ -188,9 +192,26 @@ function toShowcaseDeal(
   };
 }
 
-function originForThisScan(now = new Date()): "IST" | "SAW" {
+/**
+ * Günde 8 tarama (Netlify cron, TR 01 03 07 12 14 17 19 22):
+ * 07:00 ve 17:00 Ankara (ESB), kalan 6'sı İstanbul — çift saat IST, tek saat SAW.
+ */
+export const ANKARA_DEALS_HOURS_TR = [7, 17];
+
+export function originForThisScan(now = new Date()): "IST" | "SAW" | "ESB" {
   const hour = new Date(now.getTime() + 3 * 60 * 60 * 1000).getUTCHours();
+  if (ANKARA_DEALS_HOURS_TR.includes(hour)) return "ESB";
   return hour % 2 === 0 ? "IST" : "SAW";
+}
+
+function hitOriginCode(raw: unknown): "IST" | "SAW" | "ESB" {
+  const code = String(raw ?? "IST").toUpperCase();
+  return code === "SAW" || code === "ESB" ? code : "IST";
+}
+
+/** Eşik anahtarı: Ankara kalkışında "ESB:BER" (Ankara eşikleri), İstanbul'da "BER". */
+function gateKeyFor(origin: string, destCode: string) {
+  return hubKey(hubOfAirport(origin), destCode);
 }
 
 function isGoogleDeal(deal: Deal) {
@@ -232,7 +253,10 @@ async function recordGoogleBaselines(
       if (!/^\d{4}-\d{2}-\d{2}$/.test(retDate)) continue;
       if (!(price > 0) || !(average > 0)) continue;
       rows.push({
-        route_key: routeKey(dest.code),
+        route_key:
+          hubOfAirport(hit.departure_airport_code) === "ESB"
+            ? `ESB>${dest.code}`
+            : routeKey(dest.code),
         season_key: seasonKey(new Date(`${outDate}T12:00:00Z`)),
         destination_code: dest.code,
         destination_name: dest.name,
@@ -322,11 +346,12 @@ export async function runSerpapiDealsScan(
       continue;
     }
 
+    const hitOrigin = hitOriginCode(hit.departure_airport_code ?? origin);
     const average = Number(hit.average_price) || undefined;
     const gate = passesGoogleDealGates({
       price,
       average,
-      destCode: dest.code,
+      destCode: gateKeyFor(hitOrigin, dest.code),
       outDate,
     });
     if (!gate.ok) {
@@ -334,8 +359,6 @@ export async function runSerpapiDealsScan(
       continue;
     }
 
-    const hitOrigin =
-      String(hit.departure_airport_code ?? "IST").toUpperCase() === "SAW" ? "SAW" : "IST";
     if (admin) {
       const own = await checkAgainstOwnOneWays(admin, {
         destCode: dest.code,
@@ -410,17 +433,17 @@ export async function runSerpapiDealsScan(
       skippedPhoto += 1;
       continue;
     }
+    const [, , dealOrigin, , , retDate] = deal.id.split(":");
     const gate = passesGoogleDealGates({
       price: deal.price,
       average: googleAvgFromDeal(deal),
-      destCode: code,
+      destCode: gateKeyFor(dealOrigin ?? "IST", code),
       outDate,
     });
     if (!gate.ok) {
       skippedGate += 1;
       continue;
     }
-    const [, , dealOrigin, , , retDate] = deal.id.split(":");
     if (dealOrigin && retDate) {
       const own = await checkAgainstOwnOneWays(admin, {
         destCode: code,

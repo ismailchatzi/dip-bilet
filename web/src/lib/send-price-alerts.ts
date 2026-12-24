@@ -5,7 +5,9 @@
  */
 import { priceAlertEmailContent } from "@/lib/deal-alerts";
 import {
+  dealCardKey,
   dealCityKey,
+  dealHub,
   dealWithinStopLimit,
   displayDealPrice,
   formatDealMoney,
@@ -20,7 +22,8 @@ import { maskEmail } from "@/lib/mask-email";
 import { monthLabel } from "@/lib/price-insights";
 import { readScanBoard } from "@/lib/scan/board";
 import { isLiveDeal } from "@/lib/scan/deal-archive";
-import { findTrackedDestination } from "@/lib/scan/scrappa-targets";
+import { hubOfDepartureCode } from "@/lib/scan/hubs";
+import { findKnownDestination as findTrackedDestination } from "@/lib/scan/scrappa-targets";
 import { turkeyTodayIso } from "@/lib/scan/trip-rules";
 import { fetchAllRows } from "@/lib/supabase/all-rows";
 import type { Deal } from "@/lib/types";
@@ -41,13 +44,14 @@ type AlertRow = {
 
 type ProfileRow = {
   id: string;
+  departure_code: string | null;
   email: string | null;
   push_alerts: boolean | null;
   expo_push_token: string | null;
 };
 
 function sentKey(deal: Deal) {
-  return `${dealCityKey(deal)}|${deal.outboundDate}|${deal.returnDate}|${displayDealPrice(deal.price)}`;
+  return `${dealCardKey(deal)}|${deal.outboundDate}|${deal.returnDate}|${displayDealPrice(deal.price)}`;
 }
 
 function shouldSend(alert: AlertRow, key: string, price: number, now: number) {
@@ -122,7 +126,7 @@ export async function dispatchPriceAlerts(
   for (let i = 0; i < userIds.length; i += 100) {
     const { data: profiles, error: profileError } = await admin
       .from("profiles")
-      .select("id, email, push_alerts, expo_push_token")
+      .select("id, departure_code, email, push_alerts, expo_push_token")
       .in("id", userIds.slice(i, i + 100));
     if (profileError) throw new Error(profileError.message);
     for (const p of (profiles ?? []) as ProfileRow[]) profileOf.set(p.id, p);
@@ -135,9 +139,12 @@ export async function dispatchPriceAlerts(
 
   for (const alert of alerts) {
     const max = Number(alert.max_price);
+    // Alarm üyenin kalkışına göre: İstanbul üyesi Ankara fiyatıyla uyarılmaz.
+    const hub = hubOfDepartureCode(profileOf.get(alert.user_id)?.departure_code);
     const best = trips
       .filter(
         (d) =>
+          dealHub(d) === hub &&
           normalizeDestinationCode(dealCityKey(d)) === alert.dest_code &&
           d.currency === alert.currency &&
           (d.outboundDate ?? "") >= today &&

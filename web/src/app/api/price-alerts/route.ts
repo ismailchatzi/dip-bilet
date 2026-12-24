@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { findTrackedDestination } from "@/lib/scan/scrappa-targets";
+import { findKnownDestination as findTrackedDestination } from "@/lib/scan/scrappa-targets";
 import { createClient } from "@/lib/supabase/server";
 
 export const dynamic = "force-dynamic";

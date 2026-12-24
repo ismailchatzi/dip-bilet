@@ -73,8 +73,8 @@ export function DepartureSelect({
     <div className="account-prefs departure-prefs">
       <h2>Kalkış yeri</h2>
       <p>
-        Dip taramaları seçtiğin kalkışa göre çalışır. Şimdilik İstanbul açık;
-        diğer şehirler sırada.
+        Dip taramaları seçtiğin kalkışa göre çalışır. Şimdilik İstanbul ve
+        Ankara açık; diğer şehirler sırada.
       </p>
       {error ? <p className="auth-alert auth-alert--error">{error}</p> : null}
       {saved ? (

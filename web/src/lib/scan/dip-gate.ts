@@ -1,10 +1,12 @@
 import type { Deal } from "@/lib/types";
+import { hubKey, hubOfDealId } from "@/lib/scan/hubs";
 import {
   fixedStandardUsd,
   hardFloorUsd,
   strictRawCapUsd,
 } from "@/lib/scan/showcase-config";
 
+/** Eşik anahtarı: İstanbul "BER", Ankara "ESB:BER" (eşikler ayrı). */
 function destCodeOf(deal: Deal) {
   if (
     deal.id.startsWith("scrappa:") ||
@@ -12,7 +14,7 @@ function destCodeOf(deal: Deal) {
     deal.id.startsWith("manual:") ||
     deal.id.startsWith("external:")
   ) {
-    return deal.id.split(":")[1] ?? "";
+    return hubKey(hubOfDealId(deal.id), deal.id.split(":")[1] ?? "");
   }
   return deal.destination.match(/\b([A-Z]{3})\b/)?.[1] ?? "";
 }

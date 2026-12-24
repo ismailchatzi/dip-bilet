@@ -1,5 +1,6 @@
 import {
   dealDestCode,
+  dealHub,
   dealWithinStopLimit,
   displayDealDiscountPercent,
   isDomesticDeal,
@@ -43,7 +44,11 @@ async function readLiveDeals(): Promise<Deal[]> {
 export async function getLandingData(code: string) {
   const dest = code.toUpperCase();
   const live = await readLiveDeals();
-  const deal = live.find((d) => dealDestCode(d) === dest) ?? null;
+  // Paylaşılan şehir linki: önce İstanbul kartı, yoksa Ankara kartı.
+  const deal =
+    live.find((d) => dealDestCode(d) === dest && dealHub(d) === "IST") ??
+    live.find((d) => dealDestCode(d) === dest) ??
+    null;
   const now = Date.now();
   const isFresh = (d: Deal) => now - dealSeenAt(d) <= OTHERS_FRESH_MS;
   const isPopular = (d: Deal) => POPULAR_CODES.has(dealDestCode(d));

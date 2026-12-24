@@ -66,6 +66,11 @@ const PEXELS: Record<string, number[]> = {
   ICN: [38650647, 31414671, 31414674],
   SIN: [38436983, 39717729, 35872761],
   HKG: [1058683, 36745089, 34254219],
+  /** Ankara hattı — site destination-photos ile aynı */
+  DUS: [27756562, 24428654, 19136551],
+  TAS: [19227978, 40963525, 39733187],
+  VKO: [10000075, 41830350, 39931593],
+  DOH: [10742619, 31583097, 38941832],
 };
 
 const ALIAS: Record<string, string> = {
@@ -80,6 +85,8 @@ const ALIAS: Record<string, string> = {
   HND: "NRT",
   EWR: "JFK",
   TFS: "TFN",
+  SVO: "VKO",
+  DME: "VKO",
 };
 
 const SITE = "https://dipbilet.com";

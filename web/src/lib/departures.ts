@@ -1,4 +1,4 @@
-/** Kullanıcı kalkış tercihleri — şimdilik yalnız İstanbul aktif */
+/** Kullanıcı kalkış tercihleri — İstanbul (IST / SAW) ve Ankara (ESB) aktif */
 
 export type DepartureOption = {
   code: string;
@@ -40,10 +40,10 @@ export const DEPARTURE_SEARCH_OPTIONS: DepartureSearchOption[] = [
   },
   {
     code: "ESB",
-    label: "Ankara",
-    detail: "ESB · Yakında",
-    available: false,
-    keywords: ["ankara", "esb"],
+    label: "Ankara Esenboğa",
+    detail: "ESB",
+    available: true,
+    keywords: ["ankara", "esb", "esenboğa", "esenboga", "havaliman", "havalimani"],
   },
   {
     code: "ADB",
@@ -70,9 +70,9 @@ export const DEPARTURE_OPTIONS: DepartureOption[] = [
   },
   {
     code: "ESB",
-    label: "Ankara",
+    label: "Ankara Esenboğa",
     airports: "ESB",
-    available: false,
+    available: true,
   },
   {
     code: "ADB",
@@ -135,6 +135,9 @@ export function airportsFromDepartureCode(
   code: string | null | undefined,
 ): DepartureAirport[] {
   const d = getDepartureOption(code);
+  if (d.code === "ESB") {
+    return [{ code: "ESB", label: "Ankara Esenboğa" }];
+  }
   if (d.code === "IST_ONLY") {
     return [{ code: "IST", label: "İstanbul Havalimanı" }];
   }
@@ -146,6 +149,13 @@ export function airportsFromDepartureCode(
     { code: "SAW", label: "Sabiha Gökçen" },
   ];
 }
+
+/** Vitrin kalkış filtresi: taranan tüm havalimanları (kartlar karışık gelir). */
+export const VITRIN_ORIGIN_AIRPORTS: DepartureAirport[] = [
+  { code: "IST", label: "İstanbul Havalimanı" },
+  { code: "SAW", label: "Sabiha Gökçen" },
+  { code: "ESB", label: "Ankara Esenboğa" },
+];
 
 export function departureDisplay(code: string | null | undefined) {
   const d = getDepartureOption(code);
@@ -160,6 +170,6 @@ export function departureCityHeadline(code: string | null | undefined) {
     d.code === "IST_ONLY" ||
     d.code === "SAW_ONLY" ||
     d.label.toLocaleLowerCase("tr-TR").includes("istanbul");
-  const city = isIstanbul ? "İstanbul" : d.label;
+  const city = isIstanbul ? "İstanbul" : d.code === "ESB" ? "Ankara" : d.label;
   return city.toLocaleUpperCase("tr-TR");
 }

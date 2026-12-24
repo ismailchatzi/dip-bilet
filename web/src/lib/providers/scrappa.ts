@@ -155,8 +155,9 @@ export type ScrappaOneWay = {
   outboundTry?: number;
 };
 
+/** Kalkış İstanbul (IST/SAW) ya da Ankara (ESB) ise şehir varıştır; dönüşte kalkış. */
 function trackedCity(origin: string, destination: string) {
-  if (origin === "IST" || origin === "SAW") return destination;
+  if (origin === "IST" || origin === "SAW" || origin === "ESB") return destination;
   return origin;
 }
 

@@ -1,10 +1,11 @@
 import type { Deal, DealDateOption } from "@/lib/types";
 import { destPhotoCode } from "@/lib/destination-photos";
 import {
-  findTrackedDestination,
+  findKnownDestination as findTrackedDestination,
   trackedDestinationLabel,
 } from "@/lib/scan/scrappa-targets";
 import { dealFixedStandardUsd, dealPriceCapUsd } from "@/lib/scan/dip-gate";
+import { hubCityLabel, hubKey, hubOfAirport, type DepartureHub } from "@/lib/scan/hubs";
 import {
   maxStopsForDest,
   nightsBetween,
@@ -409,8 +410,21 @@ export function dealAbsoluteHref(deal: Deal) {
 export function dealOutOrigin(deal: Deal) {
   const parts = showcaseParts(deal);
   if (parts) return parts[2] ?? "IST";
-  const m = deal.departureLabel.match(/\b(IST|SAW)\b/);
+  const m = deal.departureLabel.match(/\b(IST|SAW|ESB)\b/);
   return m?.[1] ?? "IST";
+}
+
+/** Kalkış merkezi: Ankara (ESB) ya da İstanbul (IST/SAW). */
+export function dealHub(deal: Deal): DepartureHub {
+  return hubOfAirport(dealOutOrigin(deal));
+}
+
+/**
+ * Kart anahtarı: şehir + kalkış merkezi. İstanbul "BER", Ankara "ESB:BER".
+ * Ankara Berlin ile İstanbul Berlin ayrı kart; gruplama / değiştirme bununla.
+ */
+export function dealCardKey(deal: Deal) {
+  return hubKey(dealHub(deal), dealCityKey(deal) || deal.destination);
 }
 
 export function dealReturnAirport(deal: Deal) {
@@ -449,7 +463,7 @@ export function dealRouteLine(deal: Deal) {
   const dest = dealDestAirport(deal);
   const out = dealOutOrigin(deal);
   const city = dealCityName(deal);
-  return `İstanbul (${out}) → ${city}${dest ? ` (${dest})` : ""}`;
+  return `${hubCityLabel(hubOfAirport(out))} (${out}) → ${city}${dest ? ` (${dest})` : ""}`;
 }
 
 function pbVarint(n: number) {
@@ -751,12 +765,12 @@ export function dealBookingUrl(deal: Deal) {
 export function cheapestDealPerCity(deals: Deal[]) {
   const best = new Map<string, Deal>();
   for (const deal of deals) {
-    const key = dealCityKey(deal) || deal.destination;
+    const key = dealCardKey(deal);
     const cur = best.get(key);
     if (!cur || deal.price < cur.price) best.set(key, deal);
   }
   return deals.filter((deal) => {
-    const key = dealCityKey(deal) || deal.destination;
+    const key = dealCardKey(deal);
     return best.get(key)?.id === deal.id;
   });
 }
@@ -945,7 +959,7 @@ export function enforceDealThreshold(deal: Deal): Deal | null {
 export function foldOneCardPerCity(deals: Deal[]): Deal[] {
   const byCity = new Map<string, Deal[]>();
   for (const deal of deals) {
-    const key = dealCityKey(deal) || deal.destination;
+    const key = dealCardKey(deal);
     const list = byCity.get(key) ?? [];
     list.push(deal);
     byCity.set(key, list);
@@ -996,6 +1010,7 @@ export function otherCityDeals(current: Deal, all: Deal[]) {
       (d) =>
         d.id !== current.id &&
         dealDestCode(d) === code &&
+        dealHub(d) === dealHub(current) &&
         sameDateCluster(current, d) &&
         d.price === current.price,
     )
@@ -1076,7 +1091,7 @@ export function showcaseTripDeals(deals: Deal[]): Deal[] {
   for (const deal of deals) {
     for (const choice of dealDateChoices(deal)) {
       const trip = dealWithDateChoice(deal, choice);
-      const key = `${dealCityKey(trip)}|${trip.outboundDate}|${trip.returnDate}`;
+      const key = `${dealCardKey(trip)}|${trip.outboundDate}|${trip.returnDate}`;
       const prev = best.get(key);
       if (!prev || trip.price < prev.price) best.set(key, trip);
     }
@@ -1089,9 +1104,10 @@ export function dealHref(deal: Deal) {
 }
 
 export function dealMatchesDeparture(deal: Deal, departureCode: string) {
+  if (departureCode === "ESB") return dealHub(deal) === "ESB";
   if (departureCode === "IST_ONLY") return dealOutOrigin(deal) === "IST";
   if (departureCode === "SAW_ONLY") return dealOutOrigin(deal) === "SAW";
-  return true;
+  return dealHub(deal) === "IST";
 }
 
 export function dealMatchesOrigins(deal: Deal, origins: string[]) {

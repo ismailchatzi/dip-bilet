@@ -3,6 +3,8 @@
  * benchmark_mode: synthetic_rt_candidate (ileride verified_rt).
  */
 
+import { hubKey, splitHubKey } from "@/lib/scan/hubs";
+
 export type DealBadge = "MUTLAK_FIRSAT" | "SEZONLUK_DIP";
 
 export type BenchmarkMode = "synthetic_rt_candidate" | "verified_rt";
@@ -110,7 +112,7 @@ const TROPIK = new Set([
 ]);
 
 export function routeLaneForDest(destCode: string): RouteLane {
-  const c = destCode.trim().toUpperCase();
+  const c = splitHubKey(destCode).code;
   if (TROPIK.has(c)) return "tropik_uzakdogu";
   if (BALKAN_VIZESIZ.has(c)) return "balkan_vizesiz";
   return "schengen_avrupa";
@@ -128,10 +130,46 @@ export function gateRatioForDest(destCode: string): number {
 }
 
 /**
+ * Ankara (ESB) kalkışlı Standart / eşik — kullanıcının verdiği değerler (2026-12-24).
+ * [Standart, eşik] USD gidiş-dönüş, eşik ekran fiyatına uygulanır. Anahtar "ESB:BER".
+ */
+export const ANKARA_STANDARD_THRESHOLD: Record<string, [number, number]> = {
+  VIE: [197, 130],
+  FRA: [248, 187],
+  BER: [226, 145],
+  AMS: [289, 230],
+  MUC: [247, 185],
+  BCN: [227, 175],
+  CDG: [281, 190],
+  BUD: [113, 85],
+  MAD: [243, 185],
+  DUS: [162, 110],
+  GYD: [189, 146],
+  LTN: [219, 163],
+  DXB: [321, 200],
+  BEG: [230, 199],
+  TBS: [192, 140],
+  SSH: [168, 153],
+  TAS: [338, 252],
+  VKO: [370, 230],
+  DOH: [463, 405],
+};
+
+function ankaraTable(index: 0 | 1): Record<string, number> {
+  return Object.fromEntries(
+    Object.entries(ANKARA_STANDARD_THRESHOLD).map(([code, pair]) => [
+      hubKey("ESB", code),
+      pair[index],
+    ]),
+  );
+}
+
+/**
  * Elle verilen eşikler (v2, 2026-10-08): fiyat ≤ eşik ise vitrin, üstü hiçbir yoldan
  * (sezonluk / Google ortalaması / eski kart snapshot'ı) girmez.
  */
 export const MANUAL_THRESHOLDS: Record<string, number> = {
+  ...ankaraTable(1),
   AUH: 180,
   AKX: 200,
   KSY: 70,
@@ -225,6 +263,8 @@ export const MANUAL_THRESHOLDS: Record<string, number> = {
   CTU: 450,
   EZE: 1140,
   AEP: 1140,
+  ZNZ: 560,
+  HER: 105,
 };
 
 export function strictThresholdUsd(destCode: string): number | null {
@@ -270,6 +310,8 @@ export const MANUAL_STANDARDS: Record<string, number> = {
   SKD: 355,
   OTP: 115,
   JMK: 240,
+  ZNZ: 740,
+  HER: 162,
 };
 
 export function manualStandardUsd(destCode: string): number | null {
@@ -278,6 +320,7 @@ export function manualStandardUsd(destCode: string): number | null {
 
 /** Sabit Standart (USD) — medyan / Google avg / kart snapshot'ını her zaman ezer. */
 export const FIXED_STANDARDS: Record<string, number> = {
+  ...ankaraTable(0),
   SKP: 140,
   GRU: 1269,
   SYD: 1370,

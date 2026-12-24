@@ -18,6 +18,7 @@ import {
 import {
   vitrinHeroDeals,
   dealDestCode,
+  dealHub,
   dealWithinStopLimit,
   isUnverifiedOneWaySum,
 } from "@/lib/deal-display";
@@ -28,7 +29,8 @@ import {
   remoteGroupForDay,
 } from "@/lib/scan/remote-targets";
 import { hardFloorUsd } from "@/lib/scan/showcase-config";
-import { horizonDates } from "@/lib/scan/scrappa-horizon";
+import { horizonDates, legsForDest } from "@/lib/scan/scrappa-horizon";
+import { ANKARA_DESTINATIONS, ankaraFullForDay } from "@/lib/scan/ankara-targets";
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 function loadEnv() {
@@ -64,6 +66,65 @@ function trDayWindows(dayTR: string) {
     to: new Date(nextMs).toISOString(),
     remoteTo: new Date(`${nextTR}T03:30:00+03:00`).toISOString(),
   };
+}
+
+/** Ankara (ESB) hattı: B'nin akşam boşluğu, near 19 şehir + günün full şehirleri. */
+async function reportAnkara(admin: SupabaseClient, dayTR: string) {
+  console.log("\n=== ANKARA HATTI (ESB) ===");
+  const { from, remoteTo } = trDayWindows(dayTR);
+  const near = horizonDates("near", new Date(`${dayTR}T09:00:00Z`));
+  const full = horizonDates("full", new Date(`${dayTR}T09:00:00Z`));
+  const fullCodes = new Set(ankaraFullForDay(dayTR).map((d) => d.code));
+  let total = 0;
+  let expectedTotal = 0;
+  let firstAt: string | undefined;
+  let lastAt: string | undefined;
+  const rows: string[] = [];
+  for (const dest of ANKARA_DESTINATIONS) {
+    const legs = legsForDest(dest).length;
+    const expected = near.length * legs + (fullCodes.has(dest.code) ? full.length * legs : 0);
+    const base = () =>
+      admin
+        .from("price_observations")
+        .select("observed_at", { count: "exact" })
+        .gte("observed_at", from)
+        .lt("observed_at", remoteTo)
+        .eq("source", "scrappa_oneway")
+        .eq("destination_code", dest.code)
+        .or("route_key.like.ESB>*,route_key.like.*>ESB");
+    const { count, error } = await base().limit(1);
+    if (error) {
+      rows.push(`${dest.code}: hata ${error.message}`);
+      continue;
+    }
+    const { data: f } = await base().order("observed_at", { ascending: true }).limit(1);
+    const { data: l } = await base().order("observed_at", { ascending: false }).limit(1);
+    const n = count ?? 0;
+    total += n;
+    expectedTotal += expected;
+    const fa = f?.[0]?.observed_at as string | undefined;
+    const la = l?.[0]?.observed_at as string | undefined;
+    if (fa && (!firstAt || fa < firstAt)) firstAt = fa;
+    if (la && (!lastAt || la > lastAt)) lastAt = la;
+    rows.push(`${dest.code}${fullCodes.has(dest.code) ? " (full)" : ""}: ${n}/${expected}`);
+  }
+  console.log({
+    fullBugün: [...fullCodes],
+    fiyatSatırı: `${total}/${expectedTotal} (fiyat bulunamayan istek satır yazmaz)`,
+    ilk: firstAt,
+    son: lastAt,
+  });
+  console.log(rows.join(" · "));
+  const board = await readScanBoard(admin);
+  const live = vitrinHeroDeals(
+    (board.deals?.deals ?? []).filter(
+      (x) => isLiveDeal(x) && dealWithinStopLimit(x) && !isUnverifiedOneWaySum(x),
+    ),
+  ).filter((d) => dealHub(d) === "ESB");
+  console.log({
+    ankaraKart: live.length,
+    kartlar: live.map((d) => `${dealDestCode(d)}:${d.id.split(":")[0]}:$${d.price}`),
+  });
 }
 
 async function reportRemote(admin: SupabaseClient, dayTR: string) {
@@ -358,6 +419,7 @@ async function main() {
   }
 
   await reportRemote(admin, todayTR);
+  await reportAnkara(admin, todayTR);
   await reportExternal(admin, todayTR);
 }
 

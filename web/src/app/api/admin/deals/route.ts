@@ -21,9 +21,9 @@ function iso(raw: unknown) {
   return /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : "";
 }
 
-function origin(raw: unknown): "IST" | "SAW" | "" {
+function origin(raw: unknown): "IST" | "SAW" | "ESB" | "" {
   const v = typeof raw === "string" ? raw.trim().toUpperCase() : "";
-  return v === "IST" || v === "SAW" ? v : "";
+  return v === "IST" || v === "SAW" || v === "ESB" ? v : "";
 }
 
 function badge(raw: unknown): ManualDealInput["dealBadge"] | undefined {
@@ -54,7 +54,7 @@ function parseBody(body: Record<string, unknown>): ManualDealInput | string {
   if (!/^[A-Z]{3}$/.test(destCode)) return "Varış IATA 3 harf olmalı";
   if (!outboundDate || !returnDate) return "Tarihler YYYY-MM-DD olmalı";
   if (!Number.isFinite(price) || price <= 0) return "Geçerli fiyat gir";
-  if (!outOrigin) return "Kalkış IST veya SAW olmalı";
+  if (!outOrigin) return "Kalkış IST, SAW veya ESB olmalı";
   if (returnDate < outboundDate) return "Dönüş gidişten önce olamaz";
 
   const stopsRaw = body.stops;

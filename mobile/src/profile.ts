@@ -78,6 +78,60 @@ export async function toggleDreamDest(
   return next;
 }
 
+/** Kalkış: "IST" (İstanbul, IST + SAW) ya da "ESB" (Ankara Esenboğa). Bildirimler buna göre. */
+export async function setDepartureCode(
+  client: SupabaseClient,
+  userId: string,
+  email: string,
+  code: "IST" | "ESB",
+  onboardingStep?: number,
+) {
+  const { error } = await client.from("profiles").upsert(
+    {
+      id: userId,
+      email,
+      departure_code: code,
+      ...(onboardingStep != null ? { onboarding_step: onboardingStep } : {}),
+      updated_at: new Date().toISOString(),
+    },
+    { onConflict: "id" },
+  );
+  if (error) throw error;
+}
+
+/**
+ * İlk giriş soruları (kalkış + hayali destinasyon) bitti mi? Sitedeki onboarding ile aynı alan.
+ * Okunamazsa true — ağ hatası uygulamayı kilitlemesin.
+ */
+export async function isOnboardingDone(client: SupabaseClient, userId: string) {
+  const { data, error } = await client
+    .from("profiles")
+    .select("onboarding_completed_at")
+    .eq("id", userId)
+    .maybeSingle();
+  if (error) return true;
+  return Boolean(data?.onboarding_completed_at);
+}
+
+export async function completeOnboarding(
+  client: SupabaseClient,
+  userId: string,
+  email: string,
+) {
+  const now = new Date().toISOString();
+  const { error } = await client.from("profiles").upsert(
+    {
+      id: userId,
+      email,
+      onboarding_step: 3,
+      onboarding_completed_at: now,
+      updated_at: now,
+    },
+    { onConflict: "id" },
+  );
+  if (error) throw error;
+}
+
 export async function setEmailAlerts(
   client: SupabaseClient,
   userId: string,

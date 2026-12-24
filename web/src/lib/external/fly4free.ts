@@ -8,7 +8,7 @@ import {
 } from "@/lib/external/http";
 import {
   cleanPairs,
-  istanbulCode,
+  departureAirportCode,
   mostCommon,
   skyscannerPathPair,
 } from "@/lib/external/pairs";
@@ -118,15 +118,17 @@ export async function readFly4free(
     const body = datesAt >= 0 ? text.slice(Math.max(0, datesAt - 1500)) : text;
     const route = field(body, "Route");
     const routeFromIstanbul = !!route && /^[^–-]*istanbul/i.test(route);
+    const routeFromAnkara = !!route && /^[^–-]*ankara/i.test(route);
     const allPairs = fly4freeLinkPairs(detail.body);
-    const istPairs = allPairs.filter((p) => istanbulCode(p.from));
-    if (!routeFromIstanbul && istPairs.length === 0) {
+    const istPairs = allPairs.filter((p) => departureAirportCode(p.from));
+    if (!routeFromIstanbul && !routeFromAnkara && istPairs.length === 0) {
       rememberSkipped(state, item.guid);
       continue;
     }
 
-    const pairs = istPairs.map((p) => ({ ...p, from: istanbulCode(p.from)! }));
+    const pairs = istPairs.map((p) => ({ ...p, from: departureAirportCode(p.from)! }));
     const routeSaw = route ? /^[^–-]*\(SAW\)/i.test(route) : false;
+    const routeOrigin = routeFromAnkara && !routeFromIstanbul ? "ESB" : routeSaw ? "SAW" : "IST";
     const price = parseFly4freePrice(item.title, body);
     const ow = /one[- ]way/i.test(`${item.title} ${body.slice(0, 1500)}`);
     const rt = /\bRT\b|round[- ]trip|return/i.test(`${item.title} ${body.slice(0, 1500)}`);
@@ -136,7 +138,7 @@ export async function readFly4free(
       url: item.link,
       title: item.title,
       publishedAt: item.pubDate,
-      origin: mostCommon(pairs.map((p) => p.from)) ?? (routeSaw ? "SAW" : "IST"),
+      origin: mostCommon(pairs.map((p) => p.from)) ?? routeOrigin,
       destCode: mostCommon(pairs.map((p) => p.to)),
       price: price?.amount ?? null,
       currency: price?.currency ?? null,
@@ -147,7 +149,7 @@ export async function readFly4free(
         route,
         travelDates: field(body, "Travel dates"),
         baggage: field(body, "Baggage allowance"),
-        multiOrigin: !routeFromIstanbul,
+        multiOrigin: !routeFromIstanbul && !routeFromAnkara,
         summary: decodeEntities(item.content).slice(0, 600),
       },
     });
@@ -155,6 +157,6 @@ export async function readFly4free(
 
   return {
     deals,
-    note: `${items.length} uçuş ilanı, ${fresh.length} yeni, ${checked} incelendi, ${deals.length} İstanbul`,
+    note: `${items.length} uçuş ilanı, ${fresh.length} yeni, ${checked} incelendi, ${deals.length} İstanbul/Ankara`,
   };
 }

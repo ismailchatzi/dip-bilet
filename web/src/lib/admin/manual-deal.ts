@@ -1,5 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { hubCityLabel, hubOfAirport } from "@/lib/scan/hubs";
 import {
+  dealCardKey,
   dealDestCode,
   dealOutOrigin,
   foldOneCardPerCity,
@@ -16,7 +18,7 @@ import {
   manualStandardUsd,
   strikeFromThreshold,
 } from "@/lib/scan/showcase-config";
-import { findTrackedDestination } from "@/lib/scan/scrappa-targets";
+import { findKnownDestination as findTrackedDestination } from "@/lib/scan/scrappa-targets";
 import type { Deal, DealDateOption } from "@/lib/types";
 
 export type ManualConflictAction = "attach" | "replace";
@@ -30,8 +32,8 @@ export type ManualDealInput = {
   price: number;
   /** Üstü çizili referans; yoksa hard floor veya fiyat×1.10 */
   referencePrice?: number;
-  origin: "IST" | "SAW";
-  returnOrigin?: "IST" | "SAW";
+  origin: "IST" | "SAW" | "ESB";
+  returnOrigin?: "IST" | "SAW" | "ESB";
   airline?: string;
   googleFlightsUrl?: string;
   /** Kart görseli — yerel foto yoksa zorunlu */
@@ -47,8 +49,9 @@ export type ManualDealInput = {
 };
 
 function departureLabel(outOrigin: string, retDest: string) {
-  if (outOrigin === retDest) return `İstanbul (${outOrigin})`;
-  return `İstanbul (${outOrigin} → ${retDest})`;
+  const city = hubCityLabel(hubOfAirport(outOrigin));
+  if (outOrigin === retDest) return `${city} (${outOrigin})`;
+  return `${city} (${outOrigin} → ${retDest})`;
 }
 
 function resolveDest(input: ManualDealInput): { code: string; name: string } {
@@ -225,8 +228,10 @@ export async function addManualDealToShowcase(
   const board = await readScanBoard(admin);
   const previous = board.deals?.deals ?? [];
   const code = dealDestCode(deal);
-  const rest = previous.filter((d) => dealDestCode(d) !== code);
-  const sameCity = previous.filter((d) => dealDestCode(d) === code);
+  // Aynı şehir + aynı kalkış (Ankara Berlin ile İstanbul Berlin ayrı kart).
+  const cardKey = dealCardKey(deal);
+  const rest = previous.filter((d) => dealCardKey(d) !== cardKey);
+  const sameCity = previous.filter((d) => dealCardKey(d) === cardKey);
   const existingAuto = sameCity.find(isAutoDeal) ?? sameCity[0];
 
   if (existingAuto && !input.conflictAction) {
@@ -274,7 +279,7 @@ export async function addManualDealToShowcase(
     nextCity = foldOneCardPerCity([hero, existingAuto]);
     // fold foundAt ile manueli öne alır; görseli kaybetmesin
     nextCity = nextCity.map((d) =>
-      dealDestCode(d) === code
+      dealCardKey(d) === cardKey
         ? { ...d, photoUrl: d.photoUrl || existingAuto.photoUrl || deal.photoUrl }
         : d,
     );
@@ -310,7 +315,7 @@ export async function removeManualDealFromShowcase(
     return { ok: false, error: "Kart bulunamadı" };
   }
   const removed = previous.find((d) => d.id === dealId);
-  const removedCode = removed ? dealDestCode(removed) : "";
+  const removedCode = removed ? dealCardKey(removed) : "";
   const { payload, live, previousLive } = foldShowcase(board.deals, next);
   // patchScanBoard kartları birleştirir; silinen şehir suppress edilmezse geri gelir.
   const saved = await patchScanBoard(admin, {

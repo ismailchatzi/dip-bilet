@@ -8,14 +8,17 @@
  *   Milano+Londra, Dubai) haftalık çiftlerde yan yana gelmeyen dilimlerde.
  */
 
+import { findAnkaraDestination } from "@/lib/scan/ankara-targets";
+import { HUB_AIRPORTS, hubKey, type DepartureHub } from "@/lib/scan/hubs";
+
 export const SCRAPPA_ORIGINS = ["IST", "SAW"] as const;
 
 export type ScrappaOrigin = (typeof SCRAPPA_ORIGINS)[number];
 
 export type ScrappaExtraAirport = {
   code: string;
-  /** Yalnız bu İstanbul havalimanlarıyla taranır (gidiş + dönüş). */
-  origins?: readonly ScrappaOrigin[];
+  /** Yalnız bu kalkış havalimanlarıyla taranır (gidiş + dönüş). */
+  origins?: readonly string[];
   /** Ayrı şehir sayılabilecek havalimanı — kartta "Dubai – Şarja". */
   label?: string;
 };
@@ -32,7 +35,23 @@ export type ScrappaDestination = {
   skipPrimaryAirport?: boolean;
   /** Taranmayan diğer havalimanı (Google Deals eşlemesi için). */
   skippedAlt?: string;
+  /** Kalkış merkezi; yoksa İstanbul (IST + SAW). Ankara şehirleri "ESB". */
+  hub?: DepartureHub;
 };
+
+export function destHub(dest: ScrappaDestination): DepartureHub {
+  return dest.hub ?? "IST";
+}
+
+/** Kart / eşik anahtarı: İstanbul "BER", Ankara "ESB:BER". */
+export function destCardKey(dest: ScrappaDestination) {
+  return hubKey(destHub(dest), dest.code);
+}
+
+/** Şehrin kalkış havalimanları: İstanbul IST+SAW, Ankara ESB. */
+export function destOrigins(dest: ScrappaDestination): readonly string[] {
+  return HUB_AIRPORTS[destHub(dest)];
+}
 
 /** 28 varış — full dilim sırası (her dilim 4 şehir) */
 export const SCRAPPA_DESTINATIONS: ScrappaDestination[] = [
@@ -103,6 +122,16 @@ export function findTrackedDestination(
         d.extraAirports?.some((a) => a.code === code),
     ) ?? null
   );
+}
+
+/**
+ * İstanbul listesi + Ankara'ya özgü şehirler (Düsseldorf, Doha…) — kart adı / şehir
+ * anahtarı için. Google Deals ve dış kaynak eşlemesi findTrackedDestination kullanır.
+ */
+export function findKnownDestination(
+  airportCode: string,
+): ScrappaDestination | null {
+  return findTrackedDestination(airportCode) ?? findAnkaraDestination(airportCode);
 }
 
 /** Şehrin taranan havalimanları: ana + ekstra (skipPrimaryAirport ise yalnız ekstra). */

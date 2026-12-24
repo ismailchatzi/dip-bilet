@@ -97,6 +97,9 @@ import {
   listPriceAlerts,
   loadProfilePrefs,
   type PriceAlertRow,
+  completeOnboarding,
+  isOnboardingDone,
+  setDepartureCode,
   setEmailAlerts,
   toggleDreamDest,
 } from "./src/profile";
@@ -111,6 +114,7 @@ const logo = require("./assets/icon.png");
 const ORIGIN_AIRPORTS = [
   { code: "IST", label: "İstanbul Havalimanı (IST)" },
   { code: "SAW", label: "Sabiha Gökçen (SAW)" },
+  { code: "ESB", label: "Ankara Esenboğa (ESB)" },
 ];
 
 type AppScreen = "vitrin" | "deal" | "account" | "account-dest" | "account-flight" | "account-settings";
@@ -147,6 +151,8 @@ export default function App() {
   const sessionRef = useRef<Session | null>(null);
   const [pushNavTick, setPushNavTick] = useState(0);
   const [forceUpdate, setForceUpdate] = useState<AppVersionInfo | null>(null);
+  /** null = bakılıyor; false = ilk giriş soruları (kalkış + hayali destinasyon) gösterilir. */
+  const [onboardingDone, setOnboardingDone] = useState<boolean | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -191,6 +197,25 @@ export default function App() {
   useEffect(() => {
     sessionRef.current = session;
   }, [session]);
+
+  const sessionUserId = session?.user.id;
+  useEffect(() => {
+    if (!supabase || !sessionUserId) {
+      setOnboardingDone(null);
+      return;
+    }
+    let cancelled = false;
+    isOnboardingDone(supabase, sessionUserId)
+      .then((done) => {
+        if (!cancelled) setOnboardingDone(done);
+      })
+      .catch(() => {
+        if (!cancelled) setOnboardingDone(true);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [sessionUserId]);
 
   async function handleLogout() {
     if (!supabase) return;
@@ -346,6 +371,11 @@ export default function App() {
         <StatusBar style={loggedIn ? "dark" : "light"} />
         {!session ? (
           <LoginScreen />
+        ) : onboardingDone === false ? (
+          <OnboardingFlow
+            session={session}
+            onDone={() => setOnboardingDone(true)}
+          />
         ) : screen === "account" ||
           screen === "account-dest" ||
           screen === "account-flight" ||
@@ -864,7 +894,7 @@ function VitrinScreen({
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
-  const [origins, setOrigins] = useState(["IST", "SAW"]);
+  const [origins, setOrigins] = useState(["IST", "SAW", "ESB"]);
   const [dests, setDests] = useState<string[]>([]);
   const [flightTypes, setFlightTypes] = useState<FlightTypeFilter[]>([]);
   const [boundMin, setBoundMin] = useState(0);
@@ -1440,7 +1470,7 @@ function DealScreen({
   });
   // En dip = bu kart ailesindeki en ucuz geçerli tarih (site cityLows yoksa)
   const familyLow = familyLowPrice(deal);
-  const cityLowRaw = cityLowDeal(allDeals, iata)?.price ?? null;
+  const cityLowRaw = cityLowDeal(allDeals, iata, originCode(deal))?.price ?? null;
   const enDipRaw =
     familyLow != null && cityLowRaw != null
       ? Math.min(familyLow, cityLowRaw)
@@ -1886,12 +1916,112 @@ function AccountHome({
   );
 }
 
+/** İlk giriş: 1) kalkış 2) hayali destinasyonlar (en az bir) — sitedeki onboarding gibi. */
+function OnboardingFlow({
+  session,
+  onDone,
+}: {
+  session: Session;
+  onDone: () => void;
+}) {
+  const [step, setStep] = useState<"departure" | "dest">("departure");
+  const [departure, setDeparture] = useState<"IST" | "ESB">("IST");
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState("");
+
+  useEffect(() => {
+    if (!supabase) return;
+    loadProfilePrefs(supabase, session.user.id).then((p) =>
+      setDeparture(p.departureCode === "ESB" ? "ESB" : "IST"),
+    );
+  }, [session.user.id]);
+
+  async function saveDeparture() {
+    if (!supabase || busy) return;
+    setBusy(true);
+    setMsg("");
+    try {
+      await setDepartureCode(
+        supabase,
+        session.user.id,
+        session.user.email ?? "",
+        departure,
+        1,
+      );
+      setStep("dest");
+    } catch {
+      setMsg("Kaydedilemedi. Tekrar dene.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function finish() {
+    if (!supabase) return;
+    await completeOnboarding(supabase, session.user.id, session.user.email ?? "");
+    onDone();
+  }
+
+  if (step === "dest") {
+    return (
+      <DestSettingsScreen
+        session={session}
+        onBack={() => setStep("departure")}
+        onboarding={{ onFinish: finish }}
+      />
+    );
+  }
+
+  return (
+    <ScrollView style={styles.flex} contentContainerStyle={{ paddingBottom: 24, paddingTop: 16 }}>
+      <Text style={styles.onboardingStep}>Adım 1 / 2</Text>
+      <Text style={styles.accountTitle}>Kalkış yerini seç</Text>
+      <Text style={styles.accountSub}>
+        Dip fırsatları seçtiğin kalkışa göre bildiririz. Vitrinde tüm kalkışları
+        görmeye devam edersin.
+      </Text>
+      {(
+        [
+          { code: "IST", label: "İstanbul", detail: "IST / SAW" },
+          { code: "ESB", label: "Ankara Esenboğa", detail: "ESB" },
+        ] as const
+      ).map((opt) => (
+        <Pressable
+          key={opt.code}
+          style={styles.accountRow}
+          onPress={() => setDeparture(opt.code)}
+          disabled={busy}
+        >
+          <View style={{ flex: 1 }}>
+            <Text style={styles.accountRowText}>{opt.label}</Text>
+            <Text style={styles.accountHint}>{opt.detail}</Text>
+          </View>
+          <Text style={styles.check}>{departure === opt.code ? "✓ Seçili" : ""}</Text>
+        </Pressable>
+      ))}
+      {msg ? (
+        <Text style={[styles.meta, { paddingHorizontal: 16 }]}>{msg}</Text>
+      ) : null}
+      <Pressable
+        style={[styles.onboardingButton, busy && styles.buttonOff]}
+        onPress={() => void saveDeparture()}
+        disabled={busy}
+      >
+        <Text style={styles.onboardingButtonText}>Devam</Text>
+      </Pressable>
+    </ScrollView>
+  );
+}
+
 function DestSettingsScreen({
   session,
   onBack,
+  onboarding,
 }: {
   session: Session;
   onBack: () => void;
+  /** İlk giriş adımı: başlık / buton farklı, en az bir şehir zorunlu. */
+  onboarding?: { onFinish: () => Promise<void> };
 }) {
   const [codes, setCodes] = useState<string[]>([]);
   const [catalog, setCatalog] = useState<DestOption[]>(DREAM_DEST_CATALOG);
@@ -1936,16 +2066,45 @@ function DestSettingsScreen({
     );
   }, [query, catalog]);
 
+  async function finishOnboarding() {
+    if (!onboarding || busy) return;
+    if (codes.length === 0) {
+      setHint("En az bir destinasyon seç.");
+      return;
+    }
+    setBusy(true);
+    try {
+      await onboarding.onFinish();
+    } catch {
+      setHint("Kaydedilemedi. Tekrar dene.");
+      setBusy(false);
+    }
+  }
+
   return (
     <View style={styles.flex}>
       <Pressable onPress={onBack} style={styles.back}>
-        <Text style={styles.link}>← Hesap</Text>
+        <Text style={styles.link}>{onboarding ? "← Kalkış" : "← Hesap"}</Text>
       </Pressable>
-      <Text style={styles.accountTitle}>Hedef destinasyonlar</Text>
-      <Text style={styles.accountSub}>
-        Vitrinde görünen şehirler burada seçilebilir ({catalog.length} seçenek).
-        Kart detayından da ekleyebilirsin.
-      </Text>
+      {onboarding ? (
+        <>
+          <Text style={styles.onboardingStep}>Adım 2 / 2</Text>
+          <Text style={styles.accountTitle}>Hayali destinasyonların</Text>
+          <Text style={styles.accountSub}>
+            {codes.length > 0
+              ? `${codes.length} destinasyon seçildi. Bu şehirlerde dip fırsat çıkınca haber veririz.`
+              : `Takip etmek istediğin yerleri işaretle (${catalog.length} seçenek).`}
+          </Text>
+        </>
+      ) : (
+        <>
+          <Text style={styles.accountTitle}>Hedef destinasyonlar</Text>
+          <Text style={styles.accountSub}>
+            Vitrinde görünen şehirler burada seçilebilir ({catalog.length} seçenek).
+            Kart detayından da ekleyebilirsin.
+          </Text>
+        </>
+      )}
       {hint ? (
         <Text style={[styles.meta, { paddingHorizontal: 16 }]}>{hint}</Text>
       ) : null}
@@ -1961,7 +2120,7 @@ function DestSettingsScreen({
         data={filtered}
         keyExtractor={(c) => c.code}
         contentContainerStyle={styles.list}
-        ListFooterComponent={<SiteFooter />}
+        ListFooterComponent={onboarding ? undefined : <SiteFooter />}
         renderItem={({ item }) => {
           const on = codes.includes(item.code);
           return (
@@ -1980,6 +2139,19 @@ function DestSettingsScreen({
           );
         }}
       />
+      {onboarding ? (
+        <Pressable
+          style={[
+            styles.onboardingButton,
+            { marginBottom: 12 },
+            (busy || codes.length === 0) && styles.buttonOff,
+          ]}
+          onPress={() => void finishOnboarding()}
+          disabled={busy}
+        >
+          <Text style={styles.onboardingButtonText}>Bitir ve fırsatları gör</Text>
+        </Pressable>
+      ) : null}
     </View>
   );
 }
@@ -1992,6 +2164,7 @@ function FlightSettingsScreen({
   onBack: () => void;
 }) {
   const [emailOn, setEmailOn] = useState(true);
+  const [departure, setDeparture] = useState<"IST" | "ESB">("IST");
   const [pushOn, setPushOn] = useState(false);
   const [msg, setMsg] = useState("");
   const [alerts, setAlerts] = useState<PriceAlertRow[]>([]);
@@ -2009,9 +2182,10 @@ function FlightSettingsScreen({
 
   useEffect(() => {
     if (!supabase) return;
-    loadProfilePrefs(supabase, session.user.id).then((p) =>
-      setEmailOn(p.emailAlerts),
-    );
+    loadProfilePrefs(supabase, session.user.id).then((p) => {
+      setEmailOn(p.emailAlerts);
+      setDeparture(p.departureCode === "ESB" ? "ESB" : "IST");
+    });
     isPushAlertsEnabled().then(setPushOn);
     void reloadAlerts();
     const sub = AppState.addEventListener("change", (state) => {
@@ -2055,6 +2229,24 @@ function FlightSettingsScreen({
       setMsg("Kaydedildi.");
     } catch {
       setEmailOn(!next);
+      setMsg("Kaydedilemedi.");
+    }
+  }
+
+  async function chooseDeparture(next: "IST" | "ESB") {
+    if (!supabase || next === departure) return;
+    const prev = departure;
+    setDeparture(next);
+    try {
+      await setDepartureCode(
+        supabase,
+        session.user.id,
+        session.user.email ?? "",
+        next,
+      );
+      setMsg("Kalkış kaydedildi. Bildirimler bu kalkışa göre gelir.");
+    } catch {
+      setDeparture(prev);
       setMsg("Kaydedilemedi.");
     }
   }
@@ -2114,6 +2306,26 @@ function FlightSettingsScreen({
         <Text style={styles.link}>← Hesap</Text>
       </Pressable>
       <Text style={styles.accountTitle}>Uçuş ayarları</Text>
+
+      <Text style={[styles.sectionLabel, { paddingHorizontal: 16 }]}>
+        Kalkış havalimanı
+      </Text>
+      {(
+        [
+          { code: "IST", label: "İstanbul (IST / SAW)" },
+          { code: "ESB", label: "Ankara Esenboğa (ESB)" },
+        ] as const
+      ).map((opt) => (
+        <Pressable
+          key={opt.code}
+          style={styles.accountRow}
+          onPress={() => chooseDeparture(opt.code)}
+          disabled={busy}
+        >
+          <Text style={styles.accountRowText}>{opt.label}</Text>
+          <Text style={styles.check}>{departure === opt.code ? "✓" : ""}</Text>
+        </Pressable>
+      ))}
 
       <Pressable style={styles.accountRow} onPress={toggleEmail} disabled={busy}>
         <Text style={styles.accountRowText}>E-posta alarmları</Text>
@@ -3027,6 +3239,22 @@ const styles = StyleSheet.create({
     fontWeight: "700",
     color: NAVY,
   },
+  onboardingStep: {
+    color: "#52607a",
+    fontSize: 13,
+    fontWeight: "700",
+    paddingHorizontal: 16,
+    marginBottom: 4,
+  },
+  onboardingButton: {
+    backgroundColor: NAVY,
+    borderRadius: 999,
+    paddingVertical: 14,
+    alignItems: "center",
+    marginHorizontal: 16,
+    marginTop: 16,
+  },
+  onboardingButtonText: { color: "#fff", fontWeight: "700", fontSize: 16 },
   accountTitle: {
     fontSize: 24,
     fontWeight: "700",

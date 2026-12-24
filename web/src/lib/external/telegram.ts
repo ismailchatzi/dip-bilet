@@ -79,7 +79,7 @@ function dayMonth(day: string, month: string, postedIso: string) {
 }
 
 export type UcuzaseyahatPost = {
-  origin: "IST" | "SAW" | null;
+  origin: "IST" | "SAW" | "ESB" | null;
   destName: string | null;
   destCode: string | null;
   priceTry: number | null;
@@ -109,7 +109,13 @@ export function parseUcuzaseyahat(text: string, postedIso: string): Ucuzaseyahat
   let ret = d?.[3] && d[4] ? dayMonth(d[3], d[4], postedIso) : null;
   if (out && ret && ret < out) ret = `${Number(ret.slice(0, 4)) + 1}${ret.slice(4)}`;
   return {
-    origin: airport.includes("sabiha") ? "SAW" : airport.includes("istanbul") ? "IST" : null,
+    origin: airport.includes("sabiha")
+      ? "SAW"
+      : airport.includes("istanbul")
+        ? "IST"
+        : airport.includes("esenboga") || airport.includes("ankara")
+          ? "ESB"
+          : null,
     destName,
     destCode: destName ? cityCode(destName) : null,
     priceTry: price ? Number(price[1]!.replace(/[.,]/g, "")) : null,
