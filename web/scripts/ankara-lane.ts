@@ -59,8 +59,10 @@ import { addDaysIso, turkeyTodayIso } from "@/lib/scan/trip-rules";
 import type { Deal } from "@/lib/types";
 import type { SupabaseClient } from "@supabase/supabase-js";
 
-/** Ankara hattının ilk günü (.env ANKARA_START_DAY=YYYY-MM-DD); yoksa hat kapalı. */
-const ANKARA_START_DAY = process.env.ANKARA_START_DAY?.trim() || "";
+/** Ankara hattının ilk günü (.env ANKARA_START_DAY=YYYY-MM-DD); yoksa hat kapalı. loadEnv'den sonra oku. */
+function ankaraStartDay() {
+  return process.env.ANKARA_START_DAY?.trim() || "";
+}
 const YIELD_CHECK_MS = 60_000;
 const BREATHER_MS = 15_000;
 
@@ -554,6 +556,7 @@ async function main() {
     saved != null && !saved.done && saved.day < today && Date.now() < stopAtMs(saved.day);
   const workDay = overnight && saved ? saved.day : today;
   const minute = trMinute();
+  const ANKARA_START_DAY = ankaraStartDay();
 
   if (dry) {
     const tasks = tasksForDay(workDay);
