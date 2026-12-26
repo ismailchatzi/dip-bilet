@@ -6,6 +6,8 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 export const SOCIAL_BUCKET = "social-drafts";
+/** Herkese açık: X link önizlemesi görseli + /g/<kısa kod> bilgisi (yalnız paylaşım anında yazılır). */
+export const SOCIAL_PUBLIC_BUCKET = "social-public";
 
 export type SocialDraftKind = "deal" | "promo";
 export type SocialDraftStatus = "pending" | "approved" | "rejected" | "posted" | "expired";
@@ -38,6 +40,23 @@ export type SocialDraft = {
     verifiedUsd?: number | null;
   };
   promo?: { theme: string; headline: string };
+  /** Görseli yeniden üretmek için (X yatay önizlemesi): fotoğraf kaynakları + yazılar. */
+  art?: { photos: string[]; title: string; lines: string[]; big: string };
+  /** 20:00 paylaşımı: dipbilet.com/g/<shareId> önizleme linki. */
+  shareId?: string;
+  /** 20:00 "X'te paylaş" maili atıldı mı. */
+  shareMailedAt?: string;
+  /** Instagram'a gönderildiyse gönderi kimliği. */
+  instagramMediaId?: string;
+};
+
+export type SocialShare = {
+  draftId: string;
+  /** İnsanın gideceği sayfa: /f/prg ya da / */
+  target: string;
+  title: string;
+  description: string;
+  image: string;
 };
 
 export type SocialHistoryItem = {
@@ -80,6 +99,45 @@ export async function ensureSocialBucket(admin: SupabaseClient) {
   if (data) return;
   const { error } = await admin.storage.createBucket(SOCIAL_BUCKET, { public: false });
   if (error && !/already exists/i.test(error.message)) throw new Error(`bucket: ${error.message}`);
+}
+
+export async function ensurePublicBucket(admin: SupabaseClient) {
+  const { data } = await admin.storage.getBucket(SOCIAL_PUBLIC_BUCKET);
+  if (data) return;
+  const { error } = await admin.storage.createBucket(SOCIAL_PUBLIC_BUCKET, { public: true });
+  if (error && !/already exists/i.test(error.message)) throw new Error(`bucket: ${error.message}`);
+}
+
+/** X önizlemesi: yatay görsel + bilgi dosyası, herkese açık. Görselin herkese açık URL'ini döner. */
+export async function publishShare(
+  admin: SupabaseClient,
+  shareId: string,
+  jpg: Buffer,
+  info: Omit<SocialShare, "image">,
+) {
+  await ensurePublicBucket(admin);
+  const bucket = admin.storage.from(SOCIAL_PUBLIC_BUCKET);
+  const up = await bucket.upload(`${shareId}.jpg`, jpg, { upsert: true, contentType: "image/jpeg" });
+  if (up.error) throw new Error(`önizleme görseli yazılamadı: ${up.error.message}`);
+  const image = bucket.getPublicUrl(`${shareId}.jpg`).data.publicUrl;
+  const meta: SocialShare = { ...info, image };
+  const upJson = await bucket.upload(`${shareId}.json`, enc(meta), {
+    upsert: true,
+    contentType: "application/json",
+  });
+  if (upJson.error) throw new Error(`önizleme bilgisi yazılamadı: ${upJson.error.message}`);
+  return meta;
+}
+
+export async function readShare(admin: SupabaseClient, shareId: string): Promise<SocialShare | null> {
+  if (!/^[a-z0-9]{4,16}$/.test(shareId)) return null;
+  const { data, error } = await admin.storage.from(SOCIAL_PUBLIC_BUCKET).download(`${shareId}.json`);
+  if (error || !data) return null;
+  try {
+    return JSON.parse(await data.text()) as SocialShare;
+  } catch {
+    return null;
+  }
 }
 
 export function draftPath(id: string, file: string) {

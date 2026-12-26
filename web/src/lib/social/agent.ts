@@ -201,16 +201,20 @@ async function renderOptions(
   log: AgentLog,
 ) {
   const paths: string[] = [];
+  const used: string[] = [];
   let n = 0;
   for (const src of photos.slice(0, 3)) {
     try {
       const jpg = await renderPostImage({ photo: await loadPhoto(src), ...text });
       n += 1;
       paths.push(await uploadDraftImage(admin, id, n, jpg));
+      used.push(src);
     } catch (err) {
       log(`görsel üretilemedi ${src}: ${(err as Error).message}`);
     }
   }
+  // art.photos görsel sırasıyla aynı kalsın (seçilen görselin fotoğrafı = photos[chosen-1])
+  photos.splice(0, photos.length, ...used);
   return paths;
 }
 
@@ -311,12 +315,14 @@ export async function buildDealDraft(
     code: chosen.code,
     country: chosen.country,
   });
-  const photos = destPhotoSets(chosen.code).map((p) => p.full);
-  const images = await renderOptions(admin, id, photos, {
+  const photos = destPhotoSets(chosen.code).map((p) => p.full).slice(0, 3);
+  const art = {
+    photos,
     title: `İSTANBUL-${chosen.city}`,
     lines: chosen.nonstop ? ["GİDİŞ DÖNÜŞ", "AKTARMASIZ"] : ["GİDİŞ DÖNÜŞ"],
     big: `$${chosen.price}`,
-  }, log);
+  };
+  const images = await renderOptions(admin, id, photos, art, log);
   if (images.length === 0) throw new Error("hiç görsel üretilemedi");
 
   const lowNote =
@@ -342,6 +348,7 @@ export async function buildDealDraft(
     reason,
     caption,
     images,
+    art,
     deal: {
       id: chosen.deal.id,
       destCode: chosen.code,
@@ -462,7 +469,8 @@ Yalnız JSON döndür:
     tags,
   ].join("\n\n");
   // Tanıtımda görselin üstüne yazı yok: yalnız fotoğraf + db rozeti; söz açıklamada.
-  const images = await renderOptions(admin, id, photos, { title: "", lines: [], big: "" }, log);
+  const art = { photos: photos.slice(0, 3), title: "", lines: [] as string[], big: "" };
+  const images = await renderOptions(admin, id, art.photos, art, log);
   if (images.length === 0) throw new Error("hiç görsel üretilemedi");
 
   const next = upcomingEvents(today.iso)[0];
@@ -485,6 +493,7 @@ Yalnız JSON döndür:
     reason,
     caption,
     images,
+    art,
     promo: { theme: plan.theme?.trim() || headline, headline },
   };
   await saveDraft(admin, draft);

@@ -1,14 +1,16 @@
 /**
  * 20:00 TR — günün sosyal taslaklarını kapatır.
  * Onaylanmamış taslak: görselleri silinir, "expired" olur.
- * Onaylanan: hesaplar bağlanınca burada paylaşılacak (henüz bağlı değil → onaylı kalır,
- * onay sayfasından indirilip elle paylaşılabilir).
+ * Onaylanan: (Instagram bağlanınca burada otomatik paylaşılacak) + X önizleme kartı hazırlanır ve
+ * "X'te paylaşmak için tıkla" maili gider (X otomatik paylaşımı ücretli; kullanıcı tek tıkla paylaşır).
  *
  * npx tsx scripts/social-finalize.ts
+ * npx tsx scripts/social-finalize.ts --share <taslak-id> [--to x@y.com]  → saat beklemeden paylaşım mailini dene
  */
 import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { mailXShare, prepareXShare } from "@/lib/social/share";
 import { deleteDraftImages, listDraftIds, loadDraft, saveDraft, turkeyToday } from "@/lib/social/store";
 
 function loadEnv() {
@@ -31,9 +33,29 @@ async function main() {
   if (!admin) throw new Error("Supabase admin yok");
   const today = turkeyToday();
   const stamp = new Date().toISOString();
+  const args = process.argv.slice(2);
+  const forceId = args.includes("--share") ? args[args.indexOf("--share") + 1] : undefined;
+  const mailTo = args.includes("--to") ? args[args.indexOf("--to") + 1] : undefined;
   for (const id of await listDraftIds(admin)) {
     const draft = await loadDraft(admin, id);
-    if (!draft || draft.status !== "pending") continue;
+    if (!draft) continue;
+    if (forceId && id !== forceId) continue;
+    if (draft.status === "approved" && !draft.shareMailedAt) {
+      const due = forceId === id || (draft.postDate <= today.iso && (draft.postDate < today.iso || today.hour >= 20));
+      if (!due) continue;
+      // Instagram otomatik paylaşımı hesap bağlanınca buraya gelecek.
+      const instagram = "not-connected" as const;
+      const share = await prepareXShare(admin, draft);
+      const res = await mailXShare(admin, draft, share, instagram, mailTo);
+      await saveDraft(admin, {
+        ...draft,
+        shareId: share.shareId,
+        shareMailedAt: res.ok ? new Date().toISOString() : undefined,
+      });
+      console.log(`${stamp} sosyal: ${id} paylaşım maili ${res.ok ? "gönderildi" : `gönderilemedi: ${res.error}`} (${share.shareUrl})`);
+      continue;
+    }
+    if (draft.status !== "pending") continue;
     // Bugünün taslağı 20:00'den önce kapanmaz; geçmiş günlerin bekleyenleri her zaman kapanır.
     if (draft.postDate === today.iso && today.hour < 20) continue;
     if (draft.postDate > today.iso) continue;

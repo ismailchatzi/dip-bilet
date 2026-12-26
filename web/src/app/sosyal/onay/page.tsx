@@ -123,8 +123,8 @@ export default async function SocialApprovalPage({ searchParams }: PageProps) {
       <main style={box}>
         <h1>Onaylandı ✓</h1>
         <p>
-          {title}. Hesaplar bağlandığında bugün saat 20:00&apos;de otomatik paylaşılacak. Şimdilik görseli indirip
-          metni kopyalayarak kendin de paylaşabilirsin.
+          {title}. Şimdi hiçbir şey paylaşılmadı. Bugün saat 20:00&apos;de Instagram&apos;a gidecek (hesap bağlanınca
+          otomatik) ve sana &quot;X&apos;te paylaşmak için tıkla&quot; maili gelecek.
         </p>
         {img ? (
           <a href={img} download={`${draft.id}.jpg`}>

@@ -6,8 +6,10 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import sharp, { type OverlayOptions } from "sharp";
 
-const W = 1080;
-const H = 1350;
+/** Instagram / X dikey gönderi. */
+export const POST_SIZE = { w: 1080, h: 1350, k: 1 };
+/** X link önizlemesi (yatay kart) — dikey görselin alt yazısı kırpılmasın diye ayrı üretilir. */
+export const SHARE_SIZE = { w: 1200, h: 630, k: 0.62 };
 const FONT = resolve(process.cwd(), "assets/fonts/Montserrat-ExtraBold.ttf");
 const BADGE = resolve(process.cwd(), "public/logo-db-badge.png");
 
@@ -37,7 +39,7 @@ async function fitLine(text: string, size: number, min: number, width: number, a
   return buf;
 }
 
-async function badge() {
+async function badge(side = 110) {
   // Logo dosyasının köşeleri beyaz: 2 px kırp, yuvarlak köşe maskesiyle şeffaf yap.
   const mask = Buffer.from(
     `<svg width="188" height="188"><rect width="188" height="188" rx="34" ry="34" fill="#fff"/></svg>`,
@@ -48,7 +50,7 @@ async function badge() {
     .composite([{ input: mask, blend: "dest-in" }])
     .png()
     .toBuffer();
-  return sharp(rounded).resize(110, 110).png().toBuffer();
+  return sharp(rounded).resize(side, side).png().toBuffer();
 }
 
 export async function loadPhoto(src: string): Promise<Buffer> {
@@ -88,12 +90,19 @@ export type PostImageInput = {
   big: string;
 };
 
-export async function renderPostImage(input: PostImageInput): Promise<Buffer> {
+export async function renderPostImage(
+  input: PostImageInput,
+  size: { w: number; h: number; k: number } = POST_SIZE,
+): Promise<Buffer> {
+  const W = size.w;
+  const H = size.h;
+  const k = size.k;
+  const px = (n: number) => Math.round(n * k);
   const base = await sharp(input.photo).resize(W, H, { fit: "cover", position: "attention" }).toBuffer();
   if (!input.title && input.lines.length === 0 && !input.big) {
     // Yazısız görsel (tanıtım): yalnız fotoğraf + rozet.
     return sharp(base)
-      .composite([{ input: await badge(), left: W - 110 - 48, top: 48 }])
+      .composite([{ input: await badge(px(110)), left: W - px(110) - px(48), top: px(48) }])
       .jpeg({ quality: 88 })
       .toBuffer();
   }
@@ -102,22 +111,22 @@ export async function renderPostImage(input: PostImageInput): Promise<Buffer> {
   );
   const titleText = input.title.toLocaleUpperCase("tr-TR");
   const titleBufs = await Promise.all(
-    balancedLines(titleText).map((l) => fitLine(l, 104, 56, W - 120, "88%")),
+    balancedLines(titleText).map((l) => fitLine(l, px(104), px(56), W - 120, "88%")),
   );
   const lines = await Promise.all(
-    input.lines.map((l) => fitLine(l.toLocaleUpperCase("tr-TR"), 58, 36, W - 140, "82%")),
+    input.lines.map((l) => fitLine(l.toLocaleUpperCase("tr-TR"), px(58), px(36), W - 140, "82%")),
   );
-  const big = await fitLine(input.big.toLocaleUpperCase("tr-TR"), 132, 70, W - 140, "92%");
+  const big = await fitLine(input.big.toLocaleUpperCase("tr-TR"), px(132), px(70), W - 140, "92%");
   const parts = [...titleBufs, ...lines, big];
   const metas = await Promise.all(parts.map((b) => sharp(b).metadata()));
-  const gap = 14;
+  const gap = px(14);
   const total = metas.reduce((s, m) => s + (m.height ?? 0), 0) + gap * (parts.length - 1);
-  let y = H - 90 - total;
+  let y = H - px(90) - total;
   const comps: OverlayOptions[] = [{ input: shade }];
   parts.forEach((b, i) => {
     comps.push({ input: b, left: Math.round((W - (metas[i]!.width ?? 0)) / 2), top: Math.round(y) });
     y += (metas[i]!.height ?? 0) + gap;
   });
-  comps.push({ input: await badge(), left: W - 110 - 48, top: 48 });
+  comps.push({ input: await badge(px(110)), left: W - px(110) - px(48), top: px(48) });
   return sharp(base).composite(comps).jpeg({ quality: 88 }).toBuffer();
 }
