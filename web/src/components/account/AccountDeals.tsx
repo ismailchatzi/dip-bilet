@@ -7,6 +7,7 @@ import { DealCard } from "@/components/vitrin/DealCard";
 import { airportCoord, type AirportCoord } from "@/lib/airport-coords";
 import {
   VITRIN_ORIGIN_AIRPORTS,
+  airportsFromDepartureCode,
   type DepartureAirport,
 } from "@/lib/departures";
 import { destinationByCode } from "@/lib/destinations";
@@ -37,9 +38,13 @@ export function AccountDeals() {
   const [destCoords, setDestCoords] = useState<Record<string, AirportCoord>>({});
   const [warning, setWarning] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
-  // Kalkış filtresi: İstanbul (IST, SAW) + Ankara (ESB); kartlar karışık, seçilen kalkış kalır.
+  // Kalkış filtresi: üç havalimanı da listede; varsayılan seçim hesap ayarındaki
+  // kalkışlar. Vitrinde ek seçim geçicidir (sayfa yenilenince varsayılana döner).
   const airports: DepartureAirport[] = VITRIN_ORIGIN_AIRPORTS;
   const [dests, setDests] = useState<{ code: string; name: string }[]>([]);
+  const [defaultOrigins, setDefaultOrigins] = useState<string[]>(
+    VITRIN_ORIGIN_AIRPORTS.map((a) => a.code),
+  );
   const [selectedOrigins, setSelectedOrigins] = useState<string[]>(
     VITRIN_ORIGIN_AIRPORTS.map((a) => a.code),
   );
@@ -57,6 +62,7 @@ export function AccountDeals() {
     async function load() {
       const supabase = createClient();
       let destCodes: string[] = [];
+      let departureCode: string | null = null;
 
       if (supabase) {
         const {
@@ -65,14 +71,21 @@ export function AccountDeals() {
         if (user) {
           const { data: profile } = await supabase
             .from("profiles")
-            .select("destination_codes")
+            .select("destination_codes, departure_code")
             .eq("id", user.id)
             .maybeSingle();
           destCodes = profile?.destination_codes ?? [];
+          departureCode = profile?.departure_code ?? null;
         }
       }
 
       if (!active) return;
+
+      if (departureCode) {
+        const mine = airportsFromDepartureCode(departureCode).map((a) => a.code);
+        setDefaultOrigins(mine);
+        setSelectedOrigins(mine);
+      }
 
       setDests(
         destCodes
@@ -145,20 +158,19 @@ export function AccountDeals() {
     [deals, selectedOrigins, selectedDests, selectedFlightTypes, priceMin, priceMax],
   );
 
-  const allOriginCodes = airports.map((a) => a.code);
-  const originsAll =
-    selectedOrigins.length === allOriginCodes.length &&
-    allOriginCodes.every((c) => selectedOrigins.includes(c));
+  const originsDefault =
+    selectedOrigins.length === defaultOrigins.length &&
+    defaultOrigins.every((c) => selectedOrigins.includes(c));
   const priceAll =
     boundMax <= boundMin || (priceMin <= boundMin && priceMax >= boundMax);
   const canClear =
-    !originsAll ||
+    !originsDefault ||
     selectedDests.length > 0 ||
     selectedFlightTypes.length > 0 ||
     !priceAll;
 
   function clearFilters() {
-    setSelectedOrigins(allOriginCodes);
+    setSelectedOrigins(defaultOrigins);
     setSelectedDests([]);
     setSelectedFlightTypes([]);
     setPriceMin(boundMin);

@@ -89,6 +89,12 @@ import {
   syncPushTokenToProfile,
   unregisterDevicePushToken,
 } from "./src/notifications";
+import {
+  departureHubs,
+  originAirportsFromDepartureCode,
+  toggleDepartureHub,
+  type DepartureHub,
+} from "./src/departures";
 import { newPasswordError } from "./src/password";
 import { cardPhotoUrls } from "./src/photos";
 import {
@@ -894,6 +900,8 @@ function VitrinScreen({
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
+  // Varsayılan: hesaptaki kalkışlar. Vitrinde ek seçim geçici; yenileyince varsayılana döner.
+  const [defaultOrigins, setDefaultOrigins] = useState(["IST", "SAW", "ESB"]);
   const [origins, setOrigins] = useState(["IST", "SAW", "ESB"]);
   const [dests, setDests] = useState<string[]>([]);
   const [flightTypes, setFlightTypes] = useState<FlightTypeFilter[]>([]);
@@ -920,6 +928,11 @@ function VitrinScreen({
       return;
     }
     try {
+      const prefs = await loadProfilePrefs(supabase, session.user.id);
+      const mine = originAirportsFromDepartureCode(prefs.departureCode);
+      setDefaultOrigins(mine);
+      setOrigins(mine);
+      setDreamCodes(prefs.destinationCodes);
       const next = await fetchShowcaseDeals(supabase);
       setDeals(next);
       onDeals(next);
@@ -932,8 +945,6 @@ function VitrinScreen({
         setPriceMin(lo);
         setPriceMax(hi);
       }
-      const prefs = await loadProfilePrefs(supabase, session.user.id);
-      setDreamCodes(prefs.destinationCodes);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Vitrin açılmadı.");
       setDeals([]);
@@ -975,14 +986,17 @@ function VitrinScreen({
     [deals, origins, dests, flightTypes, priceMin, priceMax],
   );
 
+  const originsDefault =
+    origins.length === defaultOrigins.length &&
+    defaultOrigins.every((c) => origins.includes(c));
   const canClear =
-    origins.length < ORIGIN_AIRPORTS.length ||
+    !originsDefault ||
     dests.length > 0 ||
     flightTypes.length > 0 ||
     (boundMax > boundMin && (priceMin > boundMin || priceMax < boundMax));
 
   function clearFilters() {
-    setOrigins(ORIGIN_AIRPORTS.map((a) => a.code));
+    setOrigins(defaultOrigins);
     setDests([]);
     setFlightTypes([]);
     setPriceMin(boundMin);
@@ -1059,9 +1073,7 @@ function VitrinScreen({
                     setOrigins((prev) => {
                       if (prev.includes(a.code)) {
                         const next = prev.filter((c) => c !== a.code);
-                        return next.length === 0
-                          ? ORIGIN_AIRPORTS.map((x) => x.code)
-                          : next;
+                        return next.length === 0 ? defaultOrigins : next;
                       }
                       return [...prev, a.code];
                     });
@@ -1925,16 +1937,28 @@ function OnboardingFlow({
   onDone: () => void;
 }) {
   const [step, setStep] = useState<"departure" | "dest">("departure");
-  const [departure, setDeparture] = useState<"IST" | "ESB">("IST");
+  // Çoklu kalkış: "IST", "ESB" ya da "IST,ESB" (sitedeki gibi).
+  const [departure, setDeparture] = useState("IST");
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState("");
+  const hubs = departureHubs(departure);
 
   useEffect(() => {
     if (!supabase) return;
     loadProfilePrefs(supabase, session.user.id).then((p) =>
-      setDeparture(p.departureCode === "ESB" ? "ESB" : "IST"),
+      setDeparture(p.departureCode),
     );
   }, [session.user.id]);
+
+  function toggleHub(hub: DepartureHub) {
+    const next = toggleDepartureHub(departure, hub);
+    if (!next) {
+      setMsg("En az bir kalkış seçili olmalı.");
+      return;
+    }
+    setMsg("");
+    setDeparture(next);
+  }
 
   async function saveDeparture() {
     if (!supabase || busy) return;
@@ -1977,8 +2001,8 @@ function OnboardingFlow({
       <Text style={styles.onboardingStep}>Adım 1 / 2</Text>
       <Text style={styles.accountTitle}>Kalkış yerini seç</Text>
       <Text style={styles.accountSub}>
-        Dip fırsatları seçtiğin kalkışa göre bildiririz. Vitrinde tüm kalkışları
-        görmeye devam edersin.
+        Birden fazla kalkış seçebilirsin. Vitrin ve bildirimler seçtiğin
+        kalkışlara göre gelir.
       </Text>
       {(
         [
@@ -1989,14 +2013,14 @@ function OnboardingFlow({
         <Pressable
           key={opt.code}
           style={styles.accountRow}
-          onPress={() => setDeparture(opt.code)}
+          onPress={() => toggleHub(opt.code)}
           disabled={busy}
         >
           <View style={{ flex: 1 }}>
             <Text style={styles.accountRowText}>{opt.label}</Text>
             <Text style={styles.accountHint}>{opt.detail}</Text>
           </View>
-          <Text style={styles.check}>{departure === opt.code ? "✓ Seçili" : ""}</Text>
+          <Text style={styles.check}>{hubs.has(opt.code) ? "✓ Seçili" : ""}</Text>
         </Pressable>
       ))}
       {msg ? (
@@ -2164,7 +2188,7 @@ function FlightSettingsScreen({
   onBack: () => void;
 }) {
   const [emailOn, setEmailOn] = useState(true);
-  const [departure, setDeparture] = useState<"IST" | "ESB">("IST");
+  const [departure, setDeparture] = useState("IST");
   const [pushOn, setPushOn] = useState(false);
   const [msg, setMsg] = useState("");
   const [alerts, setAlerts] = useState<PriceAlertRow[]>([]);
@@ -2184,7 +2208,7 @@ function FlightSettingsScreen({
     if (!supabase) return;
     loadProfilePrefs(supabase, session.user.id).then((p) => {
       setEmailOn(p.emailAlerts);
-      setDeparture(p.departureCode === "ESB" ? "ESB" : "IST");
+      setDeparture(p.departureCode);
     });
     isPushAlertsEnabled().then(setPushOn);
     void reloadAlerts();
@@ -2233,8 +2257,14 @@ function FlightSettingsScreen({
     }
   }
 
-  async function chooseDeparture(next: "IST" | "ESB") {
-    if (!supabase || next === departure) return;
+  /** Kutucuk gibi: İstanbul / Ankara ekle-çıkar; en az biri kalır. */
+  async function chooseDeparture(hub: DepartureHub) {
+    if (!supabase) return;
+    const next = toggleDepartureHub(departure, hub);
+    if (!next) {
+      setMsg("En az bir kalkış seçili olmalı.");
+      return;
+    }
     const prev = departure;
     setDeparture(next);
     try {
@@ -2244,7 +2274,7 @@ function FlightSettingsScreen({
         session.user.email ?? "",
         next,
       );
-      setMsg("Kalkış kaydedildi. Bildirimler bu kalkışa göre gelir.");
+      setMsg("Kalkış kaydedildi. Vitrin ve bildirimler seçtiğin kalkışlara göre gelir.");
     } catch {
       setDeparture(prev);
       setMsg("Kaydedilemedi.");
@@ -2323,7 +2353,7 @@ function FlightSettingsScreen({
           disabled={busy}
         >
           <Text style={styles.accountRowText}>{opt.label}</Text>
-          <Text style={styles.check}>{departure === opt.code ? "✓" : ""}</Text>
+          <Text style={styles.check}>{departureHubs(departure).has(opt.code) ? "✓" : ""}</Text>
         </Pressable>
       ))}
 

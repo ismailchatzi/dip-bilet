@@ -130,24 +130,70 @@ export type DepartureAirport = {
   label: string;
 };
 
-/** Uçuş ayarlarındaki kalkış tercihine göre filtrelenebilir havalimanları */
+/*
+ * Profil departure_code birden fazla kalkış tutabilir: virgülle ayrılmış,
+ * örn. "IST,ESB" ya da "SAW_ONLY,ESB". Tek değerli eski kayıtlar ("IST", "ESB")
+ * aynen geçerli. İstanbul için en fazla bir seçenek (IST / IST_ONLY / SAW_ONLY).
+ */
+const ISTANBUL_TOKENS = new Set(["IST", "IST_ONLY", "SAW_ONLY"]);
+const TOKEN_ORDER = DEPARTURE_SEARCH_OPTIONS.map((o) => o.code);
+
+export function isIstanbulDepartureToken(token: string) {
+  return ISTANBUL_TOKENS.has(token);
+}
+
+/** departure_code → geçerli kalkış seçenekleri (boşsa varsayılan İstanbul). */
+export function parseDepartureCodes(code: string | null | undefined): string[] {
+  const out: string[] = [];
+  for (const raw of String(code ?? "").split(",")) {
+    const t = raw.trim().toUpperCase();
+    if (!DEPARTURE_SEARCH_OPTIONS.some((o) => o.code === t && o.available)) continue;
+    if (out.includes(t)) continue;
+    if (ISTANBUL_TOKENS.has(t) && out.some((x) => ISTANBUL_TOKENS.has(x))) continue;
+    out.push(t);
+  }
+  if (out.length === 0) out.push(DEFAULT_DEPARTURE_CODE);
+  return out.sort((a, b) => TOKEN_ORDER.indexOf(a) - TOKEN_ORDER.indexOf(b));
+}
+
+export function joinDepartureCodes(codes: string[]) {
+  return parseDepartureCodes(codes.join(",")).join(",");
+}
+
+/**
+ * Bir kalkışı ekle / çıkar. İstanbul seçeneği eklenirse diğer İstanbul seçeneğinin
+ * yerine geçer. Son kalkış çıkarılamaz (null döner).
+ */
+export function toggleDepartureCode(
+  current: string | null | undefined,
+  token: string,
+): string | null {
+  const list = parseDepartureCodes(current);
+  if (list.includes(token)) {
+    const rest = list.filter((t) => t !== token);
+    return rest.length > 0 ? rest.join(",") : null;
+  }
+  const base = ISTANBUL_TOKENS.has(token)
+    ? list.filter((t) => !ISTANBUL_TOKENS.has(t))
+    : list;
+  return joinDepartureCodes([...base, token]);
+}
+
+/** Uçuş ayarlarındaki kalkış tercihlerine göre havalimanları (IST, SAW, ESB sırası). */
 export function airportsFromDepartureCode(
   code: string | null | undefined,
 ): DepartureAirport[] {
-  const d = getDepartureOption(code);
-  if (d.code === "ESB") {
-    return [{ code: "ESB", label: "Ankara Esenboğa" }];
+  const codes = new Set<string>();
+  for (const t of parseDepartureCodes(code)) {
+    if (t === "ESB") codes.add("ESB");
+    else if (t === "IST_ONLY") codes.add("IST");
+    else if (t === "SAW_ONLY") codes.add("SAW");
+    else {
+      codes.add("IST");
+      codes.add("SAW");
+    }
   }
-  if (d.code === "IST_ONLY") {
-    return [{ code: "IST", label: "İstanbul Havalimanı" }];
-  }
-  if (d.code === "SAW_ONLY") {
-    return [{ code: "SAW", label: "Sabiha Gökçen" }];
-  }
-  return [
-    { code: "IST", label: "İstanbul Havalimanı" },
-    { code: "SAW", label: "Sabiha Gökçen" },
-  ];
+  return VITRIN_ORIGIN_AIRPORTS.filter((a) => codes.has(a.code));
 }
 
 /** Vitrin kalkış filtresi: taranan tüm havalimanları (kartlar karışık gelir). */
@@ -158,13 +204,17 @@ export const VITRIN_ORIGIN_AIRPORTS: DepartureAirport[] = [
 ];
 
 export function departureDisplay(code: string | null | undefined) {
-  const d = getDepartureOption(code);
-  return `${d.label} (${d.airports})`;
+  return parseDepartureCodes(code)
+    .map((t) => {
+      const d = getDepartureOption(t);
+      return `${d.label} (${d.airports})`;
+    })
+    .join(" + ");
 }
 
 /** Vitrin başlığı için şehir adı (örn. İSTANBUL) */
 export function departureCityHeadline(code: string | null | undefined) {
-  const d = getDepartureOption(code);
+  const d = getDepartureOption(parseDepartureCodes(code)[0]);
   const isIstanbul =
     d.code === "IST" ||
     d.code === "IST_ONLY" ||

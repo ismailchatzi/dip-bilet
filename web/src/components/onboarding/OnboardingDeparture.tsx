@@ -3,9 +3,11 @@
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
-  DEPARTURE_SEARCH_OPTIONS,
   departureDisplay,
   filterDepartureSearch,
+  getDepartureOption,
+  parseDepartureCodes,
+  toggleDepartureCode,
 } from "@/lib/departures";
 import { createClient } from "@/lib/supabase/client";
 
@@ -18,12 +20,25 @@ export function OnboardingDeparture({
   const wrapRef = useRef<HTMLDivElement>(null);
   const [query, setQuery] = useState("");
   const [open, setOpen] = useState(false);
-  const [selectedCode, setSelectedCode] = useState(initialCode || "IST");
+  // Çoklu kalkış: "IST,ESB" gibi (İstanbul için tek seçenek + Ankara).
+  const [selectedCode, setSelectedCode] = useState(
+    parseDepartureCodes(initialCode || "IST").join(","),
+  );
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const options = useMemo(() => filterDepartureSearch(query), [query]);
-  const selected = DEPARTURE_SEARCH_OPTIONS.find((o) => o.code === selectedCode);
+  const selectedList = parseDepartureCodes(selectedCode);
+
+  function toggle(code: string) {
+    const next = toggleDepartureCode(selectedCode, code);
+    if (!next) {
+      setError("En az bir kalkış seçili olmalı.");
+      return;
+    }
+    setError(null);
+    setSelectedCode(next);
+  }
 
   useEffect(() => {
     function onDocClick(e: MouseEvent) {
@@ -94,23 +109,27 @@ export function OnboardingDeparture({
         />
 
         {open && options.length > 0 ? (
-          <ul className="onboarding-search__list" role="listbox">
+          <ul
+            className="onboarding-search__list"
+            role="listbox"
+            aria-multiselectable="true"
+          >
             {options.map((opt) => (
               <li key={opt.code}>
                 <button
                   type="button"
                   role="option"
-                  aria-selected={opt.code === selectedCode}
+                  aria-selected={selectedList.includes(opt.code)}
                   className={[
                     "onboarding-search__option",
-                    opt.code === selectedCode
+                    selectedList.includes(opt.code)
                       ? "onboarding-search__option--selected"
                       : "",
                   ]
                     .filter(Boolean)
                     .join(" ")}
                   onClick={() => {
-                    setSelectedCode(opt.code);
+                    toggle(opt.code);
                     setQuery("");
                     setOpen(false);
                   }}
@@ -130,12 +149,26 @@ export function OnboardingDeparture({
         ) : null}
       </div>
 
-      {selected ? (
-        <div className="onboarding-selected">
-          <span className="onboarding-selected__label">Seçili kalkış</span>
-          <strong>{departureDisplay(selectedCode)}</strong>
-        </div>
-      ) : null}
+      <div className="onboarding-selected">
+        <span className="onboarding-selected__label">
+          {selectedList.length > 1 ? "Seçili kalkışlar" : "Seçili kalkış"}
+        </span>
+        <strong>{departureDisplay(selectedCode)}</strong>
+        <span className="onboarding-selected__hint">
+          Birden fazla kalkış seçebilirsin. Çıkarmak için:{" "}
+          {selectedList.map((code) => (
+            <button
+              key={code}
+              type="button"
+              className="onboarding-selected__remove"
+              disabled={selectedList.length < 2}
+              onClick={() => toggle(code)}
+            >
+              {getDepartureOption(code).label} ×
+            </button>
+          ))}
+        </span>
+      </div>
 
       <div className="onboarding-actions">
         <button

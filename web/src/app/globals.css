@@ -2774,6 +2774,31 @@ a {
   margin-bottom: 0.25rem;
 }
 
+.onboarding-selected__hint {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem;
+  margin-top: 0.5rem;
+  font-size: 0.8rem;
+  color: #555;
+}
+
+.onboarding-selected__remove {
+  border: 1px solid rgba(0, 21, 61, 0.25);
+  background: #fff;
+  color: #00153d;
+  border-radius: 999px;
+  padding: 0.15rem 0.6rem;
+  font-size: 0.8rem;
+  cursor: pointer;
+}
+
+.onboarding-selected__remove:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
 .onboarding-hint {
   margin: 0;
   font-size: 0.85rem;

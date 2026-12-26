@@ -6,7 +6,7 @@ import {
   normalizeDestinationCode,
   showcaseTripDeals,
 } from "@/lib/deal-display";
-import { hubOfDepartureCode } from "@/lib/scan/hubs";
+import { hubsOfDepartureCode } from "@/lib/scan/hubs";
 import { sendEmail } from "@/lib/email";
 import { dealAlertPushContent, sendExpoPush } from "@/lib/expo-push";
 import { maskEmail } from "@/lib/mask-email";
@@ -32,19 +32,19 @@ function tripKey(deal: Deal) {
   return `${dealCardKey(deal)}|${deal.outboundDate ?? ""}|${deal.returnDate ?? ""}`;
 }
 
-/** Üyenin şehirleri + kalkışı: İstanbul üyesine Ankara kartı gitmez, tersi de. */
+/** Üyenin şehirleri + kalkışları: sadece seçtiği kalkışların (İstanbul / Ankara) kartları. */
 function relevantForUser(
   deals: Deal[],
   destCodes: string[] | null,
   departureCode?: string | null,
 ) {
   if (!destCodes || destCodes.length === 0) return [];
-  const hub = hubOfDepartureCode(departureCode);
+  const hubs = hubsOfDepartureCode(departureCode);
   const set = new Set(
     destCodes.map((c) => normalizeDestinationCode(c)).filter(Boolean),
   );
   return deals.filter((d) => {
-    if (dealHub(d) !== hub) return false;
+    if (!hubs.has(dealHub(d))) return false;
     const city = normalizeDestinationCode(dealCityKey(d));
     return city !== "" && set.has(city);
   });

@@ -78,12 +78,12 @@ export async function toggleDreamDest(
   return next;
 }
 
-/** Kalkış: "IST" (İstanbul, IST + SAW) ya da "ESB" (Ankara Esenboğa). Bildirimler buna göre. */
+/** Kalkış(lar): "IST", "ESB" ya da çoklu "IST,ESB" (bkz. src/departures.ts). Bildirimler buna göre. */
 export async function setDepartureCode(
   client: SupabaseClient,
   userId: string,
   email: string,
-  code: "IST" | "ESB",
+  code: string,
   onboardingStep?: number,
 ) {
   const { error } = await client.from("profiles").upsert(

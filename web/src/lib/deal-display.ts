@@ -1103,11 +1103,15 @@ export function dealHref(deal: Deal) {
   return `/firsatlarim/${encodeURIComponent(deal.id)}`;
 }
 
+/** departure_code tek ("IST") ya da çoklu ("IST,ESB") olabilir. */
 export function dealMatchesDeparture(deal: Deal, departureCode: string) {
-  if (departureCode === "ESB") return dealHub(deal) === "ESB";
-  if (departureCode === "IST_ONLY") return dealOutOrigin(deal) === "IST";
-  if (departureCode === "SAW_ONLY") return dealOutOrigin(deal) === "SAW";
-  return dealHub(deal) === "IST";
+  return departureCode.split(",").some((raw) => {
+    const code = raw.trim().toUpperCase();
+    if (code === "ESB") return dealHub(deal) === "ESB";
+    if (code === "IST_ONLY") return dealOutOrigin(deal) === "IST";
+    if (code === "SAW_ONLY") return dealOutOrigin(deal) === "SAW";
+    return dealHub(deal) === "IST";
+  });
 }
 
 export function dealMatchesOrigins(deal: Deal, origins: string[]) {

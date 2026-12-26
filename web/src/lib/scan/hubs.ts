@@ -44,6 +44,17 @@ export function hubOfDepartureCode(code: string | null | undefined): DepartureHu
   return (code ?? "").trim().toUpperCase() === "ESB" ? "ESB" : "IST";
 }
 
+/** Çoklu kalkış ("IST,ESB") → seçilen merkezler. Boşsa İstanbul. */
+export function hubsOfDepartureCode(code: string | null | undefined): Set<DepartureHub> {
+  const hubs = new Set<DepartureHub>();
+  for (const raw of String(code ?? "").split(",")) {
+    const t = raw.trim().toUpperCase();
+    if (t) hubs.add(hubOfDepartureCode(t));
+  }
+  if (hubs.size === 0) hubs.add("IST");
+  return hubs;
+}
+
 export function hubCityLabel(hub: DepartureHub) {
   return hub === "ESB" ? "Ankara" : "İstanbul";
 }

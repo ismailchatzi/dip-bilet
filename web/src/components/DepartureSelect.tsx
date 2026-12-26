@@ -5,6 +5,9 @@ import {
   DEPARTURE_OPTIONS,
   DEFAULT_DEPARTURE_CODE,
   departureDisplay,
+  isIstanbulDepartureToken,
+  parseDepartureCodes,
+  toggleDepartureCode,
 } from "@/lib/departures";
 import { createClient } from "@/lib/supabase/client";
 
@@ -24,8 +27,24 @@ export function DepartureSelect({
     if (initialCode) setCode(initialCode);
   }, [initialCode]);
 
-  async function select(next: string, available: boolean) {
-    if (!available || next === code || loading) return;
+  const selectedCodes = parseDepartureCodes(code);
+  function isSelected(optCode: string) {
+    return optCode === "IST"
+      ? selectedCodes.some(isIstanbulDepartureToken)
+      : selectedCodes.includes(optCode);
+  }
+
+  /** Kutucuk gibi: dokununca ekle / çıkar. İstanbul seçiliyse (IST / IST_ONLY / SAW_ONLY) çıkarır. */
+  async function toggle(optCode: string, available: boolean) {
+    if (!available || loading) return;
+    const istToken = selectedCodes.find(isIstanbulDepartureToken);
+    const token = optCode === "IST" && istToken ? istToken : optCode;
+    const next = toggleDepartureCode(code, token);
+    if (!next) {
+      setSaved(false);
+      setError("En az bir kalkış seçili olmalı.");
+      return;
+    }
     setError(null);
     setSaved(false);
     setLoading(true);
@@ -73,19 +92,25 @@ export function DepartureSelect({
     <div className="account-prefs departure-prefs">
       <h2>Kalkış yeri</h2>
       <p>
-        Dip taramaları seçtiğin kalkışa göre çalışır. Şimdilik İstanbul ve
-        Ankara açık; diğer şehirler sırada.
+        Dip taramaları seçtiğin kalkışlara göre çalışır. Birden fazla kalkış
+        seçebilirsin; vitrin ve bildirimler seçtiklerine göre gelir. Şimdilik
+        İstanbul ve Ankara açık; diğer şehirler sırada.
       </p>
       {error ? <p className="auth-alert auth-alert--error">{error}</p> : null}
       {saved ? (
         <p className="auth-alert auth-alert--ok" role="status">
-          Kalkışın kaydedildi: {departureDisplay(code)}. Senin için taramaya
+          Kalkışların kaydedildi: {departureDisplay(code)}. Senin için taramaya
           devam ediyoruz.
         </p>
       ) : null}
-      <div className="departure-grid" role="listbox" aria-label="Kalkış yeri">
+      <div
+        className="departure-grid"
+        role="listbox"
+        aria-label="Kalkış yeri"
+        aria-multiselectable="true"
+      >
         {DEPARTURE_OPTIONS.map((opt) => {
-          const selected = code === opt.code;
+          const selected = isSelected(opt.code);
           return (
             <button
               key={opt.code}
@@ -100,7 +125,7 @@ export function DepartureSelect({
               ]
                 .filter(Boolean)
                 .join(" ")}
-              onClick={() => select(opt.code, opt.available)}
+              onClick={() => void toggle(opt.code, opt.available)}
             >
               <span className="departure-chip__city">{opt.label}</span>
               <span className="departure-chip__airports">{opt.airports}</span>

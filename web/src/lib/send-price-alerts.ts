@@ -22,7 +22,7 @@ import { maskEmail } from "@/lib/mask-email";
 import { monthLabel } from "@/lib/price-insights";
 import { readScanBoard } from "@/lib/scan/board";
 import { isLiveDeal } from "@/lib/scan/deal-archive";
-import { hubOfDepartureCode } from "@/lib/scan/hubs";
+import { hubsOfDepartureCode } from "@/lib/scan/hubs";
 import { findKnownDestination as findTrackedDestination } from "@/lib/scan/scrappa-targets";
 import { turkeyTodayIso } from "@/lib/scan/trip-rules";
 import { fetchAllRows } from "@/lib/supabase/all-rows";
@@ -139,12 +139,12 @@ export async function dispatchPriceAlerts(
 
   for (const alert of alerts) {
     const max = Number(alert.max_price);
-    // Alarm üyenin kalkışına göre: İstanbul üyesi Ankara fiyatıyla uyarılmaz.
-    const hub = hubOfDepartureCode(profileOf.get(alert.user_id)?.departure_code);
+    // Alarm üyenin kalkışlarına göre: sadece İstanbul seçen üye Ankara fiyatıyla uyarılmaz.
+    const hubs = hubsOfDepartureCode(profileOf.get(alert.user_id)?.departure_code);
     const best = trips
       .filter(
         (d) =>
-          dealHub(d) === hub &&
+          hubs.has(dealHub(d)) &&
           normalizeDestinationCode(dealCityKey(d)) === alert.dest_code &&
           d.currency === alert.currency &&
           (d.outboundDate ?? "") >= today &&
