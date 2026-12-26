@@ -421,8 +421,8 @@ Yalnız JSON döndür:
  "theme": "kısa tema adı",
  "whyNow": "Bana (site sahibine) 1–2 cümle: neden şimdi bu gönderiyi çıkmalıyız",
  "headline": "metnin ilk satırı, dikkat çekici kısa soru/çağrı, en fazla 7 kelime, ör. Bayram tatili planın hazır mı?",
- "body": "gönderi metni: 2–3 cümle, samimi, sen diye hitap, emoji yok, link yok, hashtag yok, fiyat yok; dönemi ve neden şimdi bilet bakmak gerektiğini anlat. Dip Bilet'in ne yaptığını ANLATMA (o pitch alanında). Doğrulanamayan kesin bilgi uydurma (ör. 'uçaklar doldu', 'fiyatlar %30 arttı', 'son 10 koltuk' YASAK); 'erken bakan avantajlı olur' gibi genel ifadeler serbest",
- "pitch": "Siteyi ballandıra ballandıra tanıtan 2–3 cümle; okuyan 'neymiş bu Dip Bilet' desin. Yalnız şu gerçekleri kullan, başka iddia uydurma: Dip Bilet'e özel bozuk / hatalı fiyatlı biletler; %80'e varan indirimler; İstanbul ve Ankara kalkışlı uçuşlar her gün taranır; dip fiyat yakalanınca üyelere anında bildirim gelir; tamamen ücretsiz, üyelik ücretsiz. Samimi, heyecanlı ama abartısız; emoji yok, link yok, hashtag yok; her seferinde farklı cümlelerle",
+ "body": "gönderi metni: EN FAZLA 2 kısa cümle (toplam ~250 karakter), samimi, sen diye hitap, emoji yok, link yok, hashtag yok, fiyat yok; dönemi ve neden şimdi bilet bakmak gerektiğini anlat. Dip Bilet'in ne yaptığını ANLATMA (o pitch alanında). Doğrulanamayan kesin bilgi uydurma (ör. 'uçaklar doldu', 'fiyatlar %30 arttı', 'son 10 koltuk' YASAK); 'erken bakan avantajlı olur' gibi genel ifadeler serbest",
+ "pitch": "Siteyi ballandıra ballandıra tanıtan EN FAZLA 2 kısa cümle (toplam ~220 karakter); okuyan 'neymiş bu Dip Bilet' desin. Yalnız şu gerçekleri kullan, başka iddia uydurma: Dip Bilet'e özel bozuk / hatalı fiyatlı biletler; %80'e varan indirimler; İstanbul ve Ankara kalkışlı uçuşlar her gün taranır; dip fiyat yakalanınca üyelere anında bildirim gelir; tamamen ücretsiz, üyelik ücretsiz. Samimi, heyecanlı ama abartısız; emoji yok, link yok, hashtag yok; her seferinde farklı cümlelerle",
  "hashtags": ["#..."],
  "photoCodes": ["KOD","KOD","KOD"]}`;
 
@@ -438,7 +438,7 @@ Yalnız JSON döndür:
     return { status: "skip" };
   }
   // Tanıtımda "2027 yaz tatili", "9 günlük bayram" gibi rakamlar doğal; yalnız fiyat/link/hashtag yasak.
-  const body = cleanSentences(plan.body ?? "", { maxLen: 600, allowNumbers: true });
+  const body = cleanSentences(plan.body ?? "", { maxLen: 400, allowNumbers: true });
   const headline = (plan.headline ?? "").trim().slice(0, 80);
   if (!body || !headline) {
     log(`tanıtım metni eksik/uygunsuz geldi: ${JSON.stringify({ headline: plan.headline, body: plan.body })}`);
@@ -458,7 +458,7 @@ Yalnız JSON döndür:
     .slice(0, 6)
     .join(" ");
   const pitch =
-    cleanSentences(plan.pitch ?? "", { maxLen: 500, allowNumbers: true }) ??
+    cleanSentences(plan.pitch ?? "", { maxLen: 340, allowNumbers: true }) ??
     "Dip Bilet'te sadece bize özel bozuk fiyatlı biletler ve %80'e varan indirimler var. İstanbul ve Ankara kalkışlı uçuşları her gün tarıyoruz, dip fiyatı yakaladığımız an sana haber veriyoruz.";
   const caption = [
     headline,
