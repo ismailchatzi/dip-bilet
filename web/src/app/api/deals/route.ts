@@ -88,5 +88,8 @@ export async function GET(request: Request) {
     destCoords: destCoordsForDeals(deals),
     archive: undefined,
     scrappaJob: undefined,
+    // Site ve uygulama vitrini bunları okumuyor; her açılışta ~150 KB boşa gidiyordu.
+    cityLows: undefined,
+    seenDestinations: undefined,
   });
 }
