@@ -80,6 +80,7 @@ export function PriceInsightsPanel({
   back,
   od,
   rd,
+  cityCharts = true,
 }: {
   dest: string;
   cityLabel: string;
@@ -90,12 +91,15 @@ export function PriceInsightsPanel({
   back: string;
   od: string;
   rd: string;
+  /** Aylık / gün grafikleri İstanbul taramasından; Ankara kartında gösterme. */
+  cityCharts?: boolean;
 }) {
-  const [insight, setInsight] = useState<PriceInsight | null | undefined>(undefined);
+  const [insightRaw, setInsight] = useState<PriceInsight | null | undefined>(undefined);
   const [history, setHistory] = useState<PriceHistoryPoint[] | null>(null);
 
   useEffect(() => {
     let active = true;
+    if (!cityCharts) return;
     fetch(`/api/price-insights?dest=${encodeURIComponent(dest)}`)
       .then((r) => (r.ok ? r.json() : { insights: {} }))
       .then((j: { insights?: Record<string, PriceInsight> }) => {
@@ -105,7 +109,7 @@ export function PriceInsightsPanel({
     return () => {
       active = false;
     };
-  }, [dest]);
+  }, [dest, cityCharts]);
 
   useEffect(() => {
     let active = true;
@@ -123,6 +127,7 @@ export function PriceInsightsPanel({
     };
   }, [out, destAirport, back, od, rd]);
 
+  const insight = cityCharts ? insightRaw : null;
   if (insight === undefined) return null;
 
   const usdDeal = currency === "USD";

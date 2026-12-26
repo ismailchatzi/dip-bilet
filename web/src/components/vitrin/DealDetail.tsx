@@ -6,6 +6,8 @@ import { PriceInsightsPanel } from "@/components/vitrin/PriceInsightsPanel";
 import { TripExtrasPanel } from "@/components/vitrin/TripExtrasPanel";
 import {
   dealCabin,
+  dealCardKey,
+  dealHub,
   dealCityName,
   dealCityTitle,
   dealDateRange,
@@ -92,7 +94,8 @@ export function DealDetail({
   const tripUrl = od && rd ? tripcomUrl(out, destAirport, od, rd) : undefined;
   const oldDeal = isOldShowcaseDeal(view);
   const trackedCity = dest ? findTrackedDestination(dest)?.code : undefined;
-  const threshold = (dest ? strictThresholdUsd(dest) : null) ?? dealPriceCapUsd(deal);
+  // Ankara kartında Ankara eşiği ("ESB:SSH"), İstanbul'da şehir eşiği.
+  const threshold = (dest ? strictThresholdUsd(dealCardKey(deal)) : null) ?? dealPriceCapUsd(deal);
   const altRows = useMemo(() => {
     const heroPrice = deal.price;
     const fromChoices = choices
@@ -378,6 +381,7 @@ export function DealDetail({
       {trackedCity ? (
         <PriceInsightsPanel
           dest={trackedCity}
+          cityCharts={dealHub(deal) === "IST"}
           cityLabel={cityLabel}
           shownPrice={shownPrice}
           currency={view.currency}
