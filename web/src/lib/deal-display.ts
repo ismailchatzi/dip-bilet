@@ -695,7 +695,7 @@ const TRIPCOM_CITY: Record<string, string> = {
   LIN: "MIL",
 };
 
-function tripcomCity(iata: string) {
+export function tripcomCity(iata: string) {
   const code = iata.toUpperCase();
   return TRIPCOM_CITY[code] ?? code;
 }

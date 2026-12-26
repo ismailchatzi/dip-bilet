@@ -398,3 +398,15 @@ export function shufflePhotos(codeOrName: string): string[] {
   }
   return list;
 }
+
+/** Fotoğrafı olan şehirler: kod + Türkçe ad (sosyal tanıtım ajanı fotoğraf seçerken). */
+export function destPhotoCatalog(): { code: string; name: string }[] {
+  const names = new Map<string, string>();
+  for (const [name, code] of Object.entries(NAME_TO_CODE)) {
+    if (/^[a-z]{3}$/.test(name)) continue; // son yazılan genelde Türkçe ad (vitrin listesi)
+    names.set(code, name.replace(/(^|\s)\S/g, (c) => c.toLocaleUpperCase("tr-TR")));
+  }
+  return knownDestPhotoCodes()
+    .sort()
+    .map((code) => ({ code, name: names.get(code) ?? code }));
+}
