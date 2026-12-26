@@ -79,7 +79,7 @@ export async function mailXShare(
   const chosen = draft.chosen ?? 1;
   const [img] = await signedImageUrls(admin, { ...draft, images: draft.images.slice(chosen - 1, chosen) }, 3 * 86_400);
   const html = `<div style="font-family:Arial,sans-serif;color:#00153d;max-width:560px;line-height:1.5">
-  <p style="font-size:17px;margin:0 0 12px"><strong>${escHtml(igLine)}</strong></p>
+  <p style="font-size:17px;margin:0 0 12px"><strong>${escHtml(igLine)}</strong>${draft.instagramPermalink ? ` <a href="${escHtml(draft.instagramPermalink)}" style="font-size:14px">Gönderiyi gör</a>` : ""}</p>
   <a href="${escHtml(intent)}" style="display:block;background:#000;color:#fff;text-decoration:none;text-align:center;padding:16px;border-radius:10px;font-weight:bold;font-size:17px">X'te paylaşmak için tıkla</a>
   <p style="color:#555;font-size:13px;margin:8px 0 16px">X açılınca metin hazır olacak; altında fiyatlı görsel kart olarak görünür. Sadece "Gönder"e bas.</p>
   ${img ? `<a href="${escHtml(img)}"><img src="${escHtml(img)}" width="260" style="width:260px;border-radius:10px;display:block" alt="Görsel"/></a><p style="font-size:13px;margin:6px 0 0"><a href="${escHtml(img)}">Görseli indir</a></p>` : ""}

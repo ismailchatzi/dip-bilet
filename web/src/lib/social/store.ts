@@ -48,6 +48,9 @@ export type SocialDraft = {
   shareMailedAt?: string;
   /** Instagram'a gönderildiyse gönderi kimliği. */
   instagramMediaId?: string;
+  instagramPermalink?: string;
+  /** Instagram denendi ama gönderilemedi (tekrar denenmez; mailde elle paylaş denir). */
+  instagramError?: string;
 };
 
 export type SocialShare = {

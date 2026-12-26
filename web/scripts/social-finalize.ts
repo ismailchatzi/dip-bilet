@@ -1,7 +1,7 @@
 /**
  * 20:00 TR — günün sosyal taslaklarını kapatır.
  * Onaylanmamış taslak: görselleri silinir, "expired" olur.
- * Onaylanan: (Instagram bağlanınca burada otomatik paylaşılacak) + X önizleme kartı hazırlanır ve
+ * Onaylanan: Instagram'a otomatik paylaşılır + X önizleme kartı hazırlanır ve
  * "X'te paylaşmak için tıkla" maili gider (X otomatik paylaşımı ücretli; kullanıcı tek tıkla paylaşır).
  *
  * npx tsx scripts/social-finalize.ts
@@ -10,6 +10,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { instagramConfigured, postToInstagram } from "@/lib/social/instagram";
 import { mailXShare, prepareXShare } from "@/lib/social/share";
 import { deleteDraftImages, listDraftIds, loadDraft, saveDraft, turkeyToday } from "@/lib/social/store";
 
@@ -37,14 +38,30 @@ async function main() {
   const forceId = args.includes("--share") ? args[args.indexOf("--share") + 1] : undefined;
   const mailTo = args.includes("--to") ? args[args.indexOf("--to") + 1] : undefined;
   for (const id of await listDraftIds(admin)) {
-    const draft = await loadDraft(admin, id);
+    let draft = await loadDraft(admin, id);
     if (!draft) continue;
     if (forceId && id !== forceId) continue;
-    if (draft.status === "approved" && !draft.shareMailedAt) {
+    if ((draft.status === "approved" || draft.status === "posted") && !draft.shareMailedAt) {
       const due = forceId === id || (draft.postDate <= today.iso && (draft.postDate < today.iso || today.hour >= 20));
       if (!due) continue;
-      // Instagram otomatik paylaşımı hesap bağlanınca buraya gelecek.
-      const instagram = "not-connected" as const;
+      let instagram: "posted" | "not-connected" | "failed" = "not-connected";
+      if (draft.instagramMediaId) instagram = "posted";
+      else if (draft.instagramError) instagram = "failed";
+      else if (instagramConfigured()) {
+        // Önce "deneniyor" kaydı: script yarıda kesilirse ikinci kez paylaşmasın.
+        await saveDraft(admin, { ...draft, instagramError: "deneniyor" });
+        try {
+          const ig = await postToInstagram(admin, draft);
+          draft = { ...draft, instagramMediaId: ig.mediaId, instagramPermalink: ig.permalink, instagramError: undefined, status: "posted", postedAt: new Date().toISOString() };
+          instagram = "posted";
+          console.log(`${stamp} sosyal: ${id} Instagram'da paylaşıldı ${ig.permalink ?? ig.mediaId}`);
+        } catch (err) {
+          draft = { ...draft, instagramError: (err as Error).message };
+          instagram = "failed";
+          console.log(`${stamp} sosyal: ${id} Instagram hatası: ${(err as Error).message}`);
+        }
+        await saveDraft(admin, draft);
+      }
       const share = await prepareXShare(admin, draft);
       const res = await mailXShare(admin, draft, share, instagram, mailTo);
       await saveDraft(admin, {
